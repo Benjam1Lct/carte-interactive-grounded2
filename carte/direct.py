@@ -1,0 +1,236 @@
+"""Lit en direct les positions des joueurs dans Grounded 2, en LECTURE SEULE.
+N'ouvre que le processus du jeu, avec le seul droit de lire. N'écrit et n'injecte rien."""
+import ctypes as C, ctypes.wintypes as W, json, math, os, re, struct, sys, time
+EXE = 'Grounded2Steam-Win64-Shipping.exe'
+K = C.WinDLL('kernel32', use_last_error=True); PS = C.WinDLL('psapi', use_last_error=True)
+K.OpenProcess.restype = W.HANDLE; K.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+K.ReadProcessMemory.argtypes = [W.HANDLE, C.c_void_p, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t)]
+PS.EnumProcessModulesEx.argtypes = [W.HANDLE, C.c_void_p, W.DWORD, C.POINTER(W.DWORD), W.DWORD]
+PS.GetModuleBaseNameW.argtypes = [W.HANDLE, C.c_void_p, W.LPWSTR, W.DWORD]
+K.CreateToolhelp32Snapshot.restype = W.HANDLE; K.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]
+class Processus(C.Structure):
+    _fields_ = [('dwSize', W.DWORD), ('cntUsage', W.DWORD), ('th32ProcessID', W.DWORD), ('th32DefaultHeapID', C.c_size_t), ('th32ModuleID', W.DWORD), ('cntThreads', W.DWORD), ('th32ParentProcessID', W.DWORD), ('pcPriClassBase', C.c_long), ('dwFlags', W.DWORD), ('szExeFile', C.c_wchar * 260)]
+K.Process32FirstW.argtypes = K.Process32NextW.argtypes = [W.HANDLE, C.POINTER(Processus)]
+O = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reperes.json')))
+P, CL = O['props'], O['classes']
+CLASSE, SUPER = 0x10, 0x40  # UObject::ClassPrivate, UStruct::SuperStruct
+
+class Jeu:
+    def __init__(s):
+        s.h = None; n = W.DWORD(); e = Processus(); e.dwSize = C.sizeof(e)
+        l = K.CreateToolhelp32Snapshot(2, 0); ok = K.Process32FirstW(l, C.byref(e)); pid = 0  # liste des noms de programmes : aucun autre programme n'est ouvert
+        while ok and not pid:
+            if e.szExeFile == EXE: pid = e.th32ProcessID
+            ok = K.Process32NextW(l, C.byref(e))
+        K.CloseHandle(W.HANDLE(l))
+        if pid: s.h = K.OpenProcess(0x0410, False, pid)
+        if not s.h: raise RuntimeError('jeu fermé')
+        m = (C.c_void_p * 1)(); PS.EnumProcessModulesEx(s.h, m, 8, C.byref(n), 3); s.base = m[0]
+        if not s.base: raise RuntimeError('module introuvable')
+        s.gworld = None; s.blocs = 0; s.mots = {}; s.prog = {}; s.tp = 0; s.rang = {}; s.sacs = {}
+    def lire(s, a, n):
+        b = C.create_string_buffer(n); r = C.c_size_t()
+        if not a or a > 0x7fffffffffff or not K.ReadProcessMemory(s.h, a, b, n, C.byref(r)): return None
+        return b.raw[:r.value]
+    def ptr(s, a):
+        b = s.lire(a, 8); return struct.unpack('<Q', b)[0] if b and len(b) == 8 else 0
+    def tab(s, a):
+        b = s.lire(a, 16); d, n, m = struct.unpack('<Qii', b) if b else (0, 0, 0)
+        return (d, n) if 0 <= n <= m < 100000 else (0, 0)
+    def est(s, o, c):  # l'objet hérite-t-il de cette classe ?
+        k, cible = s.ptr(o + CLASSE), s.ptr(s.base + CL[c])
+        for _ in range(40):
+            if not k: return False
+            if k == cible: return True
+            k = s.ptr(k + SUPER)
+        return False
+    def noms(s):  # table des noms du jeu : le premier bloc commence par « None »
+        d0 = struct.unpack_from('<I', s.lire(s.base + 0x3c, 4))[0]; pe = s.lire(s.base + d0, 0x600)
+        for i in range(struct.unpack_from('<H', pe, 6)[0]):
+            o = 24 + struct.unpack_from('<H', pe, 20)[0] + 40 * i
+            if pe[o:o+5] != b'.data': continue
+            vs, va = struct.unpack_from('<II', pe, o + 8)
+            for k in range(0, vs, 65536):
+                b = s.lire(s.base + va + k, min(65536, vs - k)) or b''
+                for j, (q,) in enumerate(struct.iter_unpack('<Q', b[:len(b) & ~7])):
+                    if 0x7ff000000000 > q > 0x100000 and not q & 0xffff:
+                        e = s.lire(q, 20)
+                        if e and e[2:6] == b'None' and b'Byte' in e: return s.base + va + k + 8 * j
+        return -1
+    def nom(s, a):  # texte d'un FName situé à l'adresse a
+        b = s.lire(a, 8)
+        if not b: return ''
+        i, n = struct.unpack('<II', b)
+        if i not in s.mots:
+            s.blocs = s.blocs or s.noms()
+            if s.blocs < 0: return ''
+            e = s.ptr(s.blocs + 8 * (i >> 16)) + 2 * (i & 0xffff); h = s.lire(e, 2); l = struct.unpack('<H', h)[0] >> 6 if h else 0
+            s.mots[i] = (s.lire(e + 2, l) or b'').decode('latin1')
+        return s.mots[i] + (f'_{n-1}' if n else '')
+    def progres(s, gs, d, n):  # lieux découverts et objets clés obtenus par le groupe
+        if time.time() - s.tp < 1: return s.prog
+        s.tp = time.time(); pc = s.ptr(gs + P['InGameGameState']['PartyComponent']); Q = P['PartyComponent']; lieux, cles = set(), set()
+        src = [pc + Q['DiscoveredPointsOfInterest']] + [s.ptr(d + 8 * i) + P['SurvivalPlayerState']['DiscoveredPointsOfInterest'] for i in range(min(n, 16))]
+        for a in src:
+            t, m = s.tab(a); lieux.update(filter(None, (s.nom(s.ptr(t + 8 * i) + 0x18) for i in range(min(m, 1000)))))
+        t, m = s.tab(pc + Q['OwnedKeyItems']); cles.update(filter(None, (s.nom(t + 40 * i + P['DataTableRowHandle']['RowName']) for i in range(min(m, 5000)))))
+        t, m = s.tab(pc + Q['AllItemKnowledge']); b = s.lire(t, 16 * m) if 0 < m < 5000 else b''  # objets déjà obtenus au moins une fois
+        if b: cles.update(filter(None, (s.nom(t + 16 * i) for i in range(len(b) // 16))))
+        t, m = s.tab(pc + Q['KnownCraftingRecipes']); rec = {s.nom(t + 20 * i) for i in range(m if m < 5000 else 0)} - {''}
+        s.prog = {'lieux': sorted(lieux), 'cles': sorted(cles), 'recettes': sorted(rec)}
+        try: s.prog['quetes'] = s.quetes(gs)
+        except Exception as x: s.prog['alerteq'] = str(x)
+        try: s.prog['coffres'] = s.coffres(gs)
+        except Exception as x: s.prog['alerte'] = str(x)
+        return s.prog
+    def quetes(s, gs):  # quêtes du groupe : {quête: [commencée, finie, [[étape, visible, finie, compteur]…]]}
+        q = s.ptr(gs + P['SurvivalGameState']['QuestManagerComponent']); out = {}; Q, B = P['Quest'], P['Objective']
+        if not q or not s.est(q, 'QuestManagerComponent'): return None
+        t, m = s.tab(q + P['QuestManagerComponent']['PartyQuests'])
+        for i in range(m if m < 500 else 0):
+            o = s.ptr(t + 8 * i)
+            if not o or not s.est(o, 'Quest'): continue
+            n = s.nom(o + Q['QuestDataRowHandle'] + P['DataTableRowHandle']['RowName']); f = s.lire(o + Q['Started'], 2)
+            if not n or not f: continue
+            L = []; a, k = s.tab(o + Q['Objectives'])
+            for j in range(k if k < 60 else 0):
+                b = s.lire(s.ptr(a + 8 * j) + B['ObjectiveIndex'], 12)
+                if b and len(b) == 12: x, y, z, c = struct.unpack('<iBBxxi', b); L.append([x, y & 1, y >> 1 & 1, c])  # deux drapeaux dans le même octet
+            out[n] = [f[0] & 1, f[1] & 1, L]
+        return out or None
+    def reperes(s, gs, d, n):  # repères que les joueurs ont posés sur la carte du jeu (type 20 = PlayerWaypoint)
+        c = s.ptr(gs + P['SurvivalGameState']['HUDMarkerManagerComponent']); Q = P['HUDMarkerData']; L = []
+        if not c or not s.est(c, 'HUDMarkerManagerComponent'): return []
+        qui = {}
+        for i in range(min(n, 16)):
+            ps = s.ptr(d + 8 * i); g = s.lire(ps + P['SurvivalPlayerState']['PlayerGuid'], 16); a, l = s.tab(ps + P['PlayerState']['PlayerNamePrivate'])
+            if g and any(g) and 1 < l < 64: qui[g] = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace')
+        t, m = s.tab(c + P['HUDMarkerManagerComponent']['RegisteredPlayerWaypointMarkerData'] + P['HUDMarkerArray']['MarkerArray'])
+        for i in range(m if m < 64 else 0):
+            o = s.ptr(t + 8 * i); b = s.lire(o, 280) if o else None
+            if not b or b[Q['MarkerType']] != 20 or not s.est(o, 'HUDMarkerData'): continue
+            p = struct.unpack_from('<3d', b, Q['Location'])
+            if not all(math.isfinite(v) and abs(v) < 1e6 for v in p) or not any(p): continue
+            a, l = s.tab(o + Q['DisplayName']); x = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
+            L.append({'p': [round(v) for v in p], 'n': qui.get(b[Q['RestrictedToPlayer']:Q['RestrictedToPlayer'] + 16]) or (x if x in qui.values() else '')})
+        return L
+    def objets(s, inv):  # contenu d'un inventaire : {objet: quantité}
+        out = {}; I = P['Item']; t, m = s.tab(inv + P['InventoryComponent']['Items'])
+        for i in range(m if m < 500 else 0): s.compte(out, s.ptr(t + 8 * i))
+        return out
+    def compte(s, out, o):
+        I = P['Item']; n = s.nom(o + I['ItemDataRowHandle'] + P['DataTableRowHandle']['RowName']) if o else ''; b = s.lire(o + I['StackSize'], 4) if n and n != 'None' else None
+        if b: q = struct.unpack('<i', b)[0]; out[n] = out.get(n, 0) + (q if 0 < q < 10000 else 1)
+    def coffres(s, gs):  # tous les rangements construits que le jeu connaît, avec leur nom et leur place
+        t, m = s.tab(s.ptr(gs + P['SurvivalGameState']['BaseManagerComponent']) + P['BaseManagerComponent']['Buildings']); L = []; b = s.lire(t, 8 * m) if m else b''; sb = P['StorageBuilding']
+        for (o,) in struct.iter_unpack('<Q', b or b''):
+            k = s.ptr(o + CLASSE) if o else 0
+            if not k: continue
+            if k not in s.rang: s.rang[k] = s.est(o, 'StorageBuilding')
+            if not s.rang[k]: continue
+            inv = s.ptr(o + sb['InventoryComponent']); c = s.objets(inv) if inv else {}; r = s.ptr(o + P['Actor']['RootComponent']); v = s.lire(r + P['SceneComponent']['RelativeLocation'], 24) if r else None
+            a, l = s.tab(o + sb['CustomName']); n = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
+            L.append({'c': re.sub(r'_C$', '', s.nom(k + 0x18)), 'n': n, 'p': [round(x) for x in struct.unpack('<3d', v)] if v else None, 'o': c})
+        return L
+    def sac(s, pw):  # sac et équipement d'un joueur
+        S = P['SurvivalCharacter']; inv = s.ptr(pw + S['InventoryComponent'])
+        if not inv or not s.est(inv, 'InventoryComponent'): return None
+        out = s.objets(inv); e = s.ptr(pw + S['EquipmentComponent'])
+        if e and s.est(e, 'EquipmentComponent'):
+            for v in P['EquipmentComponent'].values(): s.compte(out, s.ptr(e + v))
+        return out
+    def monde(s):
+        cible = s.ptr(s.base + CL['World'])
+        if s.gworld:
+            w = s.ptr(s.gworld)
+            if w and s.ptr(w + CLASSE) == cible: return w
+        d0 = struct.unpack_from('<I', s.lire(s.base + 0x3c, 4))[0]; pe = s.lire(s.base + d0, 0x600)
+        for i in range(struct.unpack_from('<H', pe, 6)[0]):
+            o = 24 + struct.unpack_from('<H', pe, 20)[0] + 40 * i
+            if pe[o:o+5] != b'.data': continue
+            vs, va = struct.unpack_from('<II', pe, o + 8); buf = b''.join(s.lire(s.base + va + k, min(65536, vs - k)) or bytes(min(65536, vs - k)) for k in range(0, vs, 65536)); vu = {}
+            for k in range(0, len(buf) - 7, 8):
+                q = struct.unpack_from('<Q', buf, k)[0]
+                if not (0x10000000000 > q > 0x100000 or 0x7ff000000000 > q > 0x10000000000) or q & 15: continue
+                if q not in vu: vu[q] = s.ptr(q + CLASSE) == cible
+                if vu[q] and s.est(s.ptr(q + P['World']['GameState']), 'GameStateBase'): s.gworld = s.base + va + k; return q
+        return 0
+    def repere(s, c, tourne=False):  # position, angles et taille d'un composant, en matrice 4x3
+        b = s.lire(c + P['SceneComponent']['RelativeLocation'], 72)
+        if not b or len(b) < 72: return None
+        x, y, z, p, l, r, a, e, f = struct.unpack('<9d', b)
+        if not all(math.isfinite(v) for v in (x, y, z, p, l, r, a, e, f)): return None
+        sp, cp, sy, cy, sr, cr = (g(math.radians(v)) for v in (p, l, r) for g in (math.sin, math.cos))
+        return [cp*cy*a, cp*sy*a, sp*a, (sr*sp*cy-cr*sy)*e, (sr*sp*sy+cr*cy)*e, -sr*cp*e, -(cr*sp*cy+sr*sy)*f, (cy*sr-cr*sp*sy)*f, cr*cp*f] + ([0, 0, 0] if tourne else [x, y, z])
+    def corps(s, pw, racine):  # modèles portés par le joueur et pose de leurs os
+        Q = P['SceneComponent']; m0 = s.ptr(pw + P['Character']['Mesh']); L = [m0] + [s.ptr(pw + o) for o in P['SurvivalPlayerCharacter'].values()]
+        t, n = s.tab(m0 + Q['AttachChildren']); L += [s.ptr(t + 8 * i) for i in range(min(n, 40))]; vus, out = set(), []
+        for c in L:
+            a = s.ptr(c + P['SkinnedMeshComponent']['SkinnedAsset']) if c else 0
+            if not a or s.nom(s.ptr(a + CLASSE) + 0x18) != 'SkeletalMesh': continue
+            nom = s.nom(a + 0x18)
+            if nom in vus or 'WebEntanglement' in nom: continue
+            vus.add(nom); m, k = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], c
+            for _ in range(8):
+                g = s.repere(k, k == racine)
+                if not g: break
+                m = [sum(m[3*i+q] * g[3*q+j] for q in range(3)) + (g[9+j] if i == 3 else 0) for i in range(4) for j in range(3)]
+                if k == racine: break
+                k = s.ptr(k + Q['AttachParent'])
+                if not k: break
+            if k != racine: continue
+            e = {'n': nom, 'm': [round(v, 4) for v in m]}
+            for o in (1536, 1552):
+                t, n = s.tab(c + o)
+                b = s.lire(t, 96 * n) if 1 < n < 256 else None
+                if b and len(b) == 96 * n:
+                    os_ = [struct.unpack_from('<7d', b, 96 * i) for i in range(n)]
+                    if all(abs(sum(v * v for v in q[:4]) - 1) < .01 and max(map(abs, q[4:])) < 1e4 for q in os_): e['os'] = [round(v, 4 if i < 4 else 2) for q in os_ for i, v in enumerate(q)]; break
+            out.append(e)
+        return out if out and 'os' in out[0] else []
+    def etat(s):
+        w = s.monde(); gs = s.ptr(w + P['World']['GameState']) if w else 0
+        if not gs: return {'joueurs': [], 'info': 'pas en partie'}
+        d, n = s.tab(gs + P['GameStateBase']['PlayerArray']); js = []
+        for i in range(min(n, 16)):
+            ps = s.ptr(d + 8 * i); pw = s.ptr(ps + P['PlayerState']['PawnPrivate'])
+            a, l = s.tab(ps + P['PlayerState']['PlayerNamePrivate']); nom = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
+            j = {'nom': nom, 'p': None}; r = s.ptr(pw + P['Actor']['RootComponent']) if pw else 0
+            if r:
+                b = s.lire(r + P['SceneComponent']['RelativeLocation'], 48)
+                if b: v = struct.unpack('<6d', b); j.update(p=v[:3], cap=v[4], attache=bool(s.ptr(r + P['SceneComponent']['AttachParent'])))
+                if j['p']:
+                    try:
+                        if time.time() - s.sacs.get(pw, (0,))[0] > 1: s.sacs[pw] = (time.time(), s.sac(pw))
+                        if s.sacs[pw][1]: j['sac'] = s.sacs[pw][1]
+                    except Exception: pass
+                    try:  # niveau des cinq omni-outils
+                        Z = P['SurvivalPlayerCharacter_Omni']; b = s.lire(s.ptr(pw + Z['OmniToolComponent']) + Z['Tiers'], 20); v = struct.unpack('<5i', b)
+                        if all(0 <= x <= 9 for x in v): j['omni'] = v
+                    except Exception: pass
+                    try: j['corps'] = s.corps(pw, r)
+                    except Exception: pass
+            js.append(j)
+        e = {'joueurs': js, 'collectibles': []}
+        if s.est(gs, 'SurvivalGameState'):
+            try: e.update(s.progres(gs, d, n))
+            except Exception as x: e['alerte'] = str(x)
+            try: e['reperes'] = s.reperes(gs, d, n)
+            except Exception as x: e['alerter'] = str(x)
+            d, n = s.tab(gs + P['SurvivalGameState']['TrackedCollectibles']); b = s.lire(d, 48 * n) if 0 < n < 5000 else None
+            if b: e['collectibles'] = [{'t': b[48*i], 's': b[48*i+1], 'p': struct.unpack_from('<3d', b, 48*i + 24)} for i in range(n)]
+        return e
+
+if __name__ == '__main__':
+    # Une ligne JSON par seconde environ, tant que le serveur de la carte écoute.
+    sys.stdout.reconfigure(encoding='utf-8'); j = None
+    while True:
+        try:
+            j = j or Jeu(); e = j.etat()
+            if not e['joueurs'] and not j.monde(): raise RuntimeError('monde introuvable')
+        except Exception as x:
+            if j and j.h: K.CloseHandle(W.HANDLE(j.h))
+            j = None; e = {'joueurs': [], 'info': str(x)}
+        try: print(json.dumps(e), flush=True)
+        except OSError: break
+        time.sleep(0.25 if e['joueurs'] else 5)

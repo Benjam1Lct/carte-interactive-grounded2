@@ -1,0 +1,28 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Carte S.C.A.B."><link rel="apple-touch-icon" href="jeu/boussole.png"><title>S.C.A.B. – Carte du parc</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="tel.css"><script src="theme.js"></script><script>
+// journal de démarrage : dit au PC où la page s'arrête quand un appareil n'arrive pas à charger la carte
+window.jour=(m)=>{try{fetch('journal',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({m:String(m).slice(0,900)})}).catch(()=>{})}catch{}};
+{let n=0;const dit=x=>{if(n++<8)jour(x);const p=document.querySelector('#accueil p');if(p)p.textContent='La carte ne peut pas démarrer : '+x};
+addEventListener('error',e=>dit(e.message?e.message+' '+(e.filename||'').split('/').pop()+':'+e.lineno+':'+e.colno:'fichier non chargé '+(e.target.src||e.target.href||'')),true);
+addEventListener('unhandledrejection',e=>dit('refus '+(e.reason?.message||e.reason)+' '+(e.reason?.stack||'').split('\n').slice(0,3).join(' < ')));
+jour('ouverture '+innerWidth+'x'+innerHeight+' @'+devicePixelRatio+' tactile '+navigator.maxTouchPoints);
+setTimeout(()=>{if(document.querySelector('#accueil:not(.fin)'))jour('toujours en chargement après 25 s : '+document.querySelector('#accueil p').textContent+' '+document.querySelector('#accueil i').style.width)},25000)}
+</script></head><body>
+<canvas id="c" aria-label="Carte du parc"></canvas>
+<canvas id="trace" hidden></canvas><div id="marques"></div><div id="bulle" hidden></div>
+<aside id="scab"><div class="ecran">
+  <header><img src="jeu/logo.png" alt="SCA.B 2K"><nav role="tablist">
+    <button data-o="calques" title="Calques"><i style="--i:url(jeu/carte.png)"></i></button><button data-o="progres" title="Progression"><i style="--i:url(jeu/molaire.png)"></i></button><button data-o="etabli" title="Établi"><i class="em"></i></button><button data-o="boss" title="Boss"><i class="bo"></i></button><button data-o="quetes" title="Quêtes"><i class="qu"></i></button><button data-o="etages" title="Sous terre"><i class="et"></i></button><button data-o="reglages" title="Réglages"><i style="--i:url(jeu/outils.png)"></i></button></nav></header>
+  <button id="fermeP" title="Fermer le panneau" aria-label="Fermer le panneau">×</button><h1 id="titre">Calques</h1>
+  <label class="cherche"><input id="q" type="search" placeholder="Chercher un objet, un lieu, un insecte…" autocomplete="off" spellcheck="false"></label>
+  <div id="corps"></div>
+</div><button id="cadran" title="Remettre le nord en haut"><img src="jeu/aiguille.png" alt="Nord"></button></aside>
+<div id="tabs"></div>
+<button id="plier" title="Replier le panneau" aria-label="Replier le panneau">‹</button>
+<aside id="detail" hidden><div class="ecran"></div></aside>
+<div id="joueurs"></div><div id="info" class="plaque" hidden></div>
+<div id="cnx" hidden><div class="boite plaque" role="dialog" aria-label="Connexion au jeu"><div class="ecr"><div class="h"><i class="prise"></i><h1>Connexion au jeu</h1><button class="x" title="Fermer" aria-label="Fermer">×</button></div><div class="jeu"></div><div class="liste"></div><div class="fin" hidden><button class="b" data-id="">Se déconnecter</button></div></div></div></div>
+<div id="outils"><button data-z="1" title="Zoomer">+</button><button data-z="-1" title="Dézoomer">−</button><button data-a="poser" title="Poser un point" aria-label="Poser un point"><i class="ep"></i></button></div>
+<div id="cartes" class="plaque"><button data-k="parc">Parc</button><button data-k="abysse">Abysse</button></div><div id="foc" class="plaque" hidden></div><div id="annonces" aria-live="polite"></div><div id="guide" class="plaque" hidden><span></span><button>Arrêter</button></div><div id="pose" class="plaque" hidden><span>Touche la carte pour poser ton point</span><button>Annuler</button></div><div id="zone"></div>
+<section id="fiche" hidden></section>
+<div id="accueil"><img src="jeu/logo.png" alt=""><p>Chargement du parc…</p><div class="barre"><i></i></div></div>
+<script type="module" src="ui.js"></script></body></html>

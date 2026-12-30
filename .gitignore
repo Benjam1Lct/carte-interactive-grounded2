@@ -1,0 +1,26 @@
+# Extrait du jeu : trop lourd pour GitHub, se recrée avec « Mettre à jour la carte.cmd »
+carte/donnees*/
+essai/web/monde.bin
+essai/web/monde.json
+
+# Tiré du jeu à l'installation : images et polices, description de ses types, adresses de lecture
+carte/web/jeu/
+essai/Grounded2.usmap
+carte/reperes.json
+
+# Brouillons et fichiers intermédiaires
+essai/sortie/*
+!essai/sortie/.gitkeep
+!essai/sortie/faux.mjs
+__pycache__/
+node_modules/
+
+# Propre à ce PC et à la partie en cours
+carte/config.json
+carte/version.json
+carte/suivi.json
+carte/marques.json
+carte/epingles.json
+carte/journal.txt
+carte/guetteur.txt
+.claude/settings.local.json

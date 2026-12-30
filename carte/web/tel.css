@@ -1,0 +1,91 @@
+/* Version téléphone. Rien ici ne touche le PC ni la tablette : tout dépend de la classe « tel » posée par tel.js. */
+#tabs,#fermeP{display:none}
+@keyframes monte{from{transform:translateY(28px)}}@keyframes entre{from{transform:translateX(-24px)}}
+body.tel.tel.tel{
+  --hb:calc(58px + env(safe-area-inset-bottom));--hm:56dvh;--g8:calc(var(--g,0px) + 8px);--cadre:linear-gradient(135deg,#d3d4d2,#b4b5b3 45%,#8d8f8e);
+  font-size:18px;
+  canvas#c,canvas#trace{height:calc(100% - var(--s,0px))}
+  #marques{bottom:var(--s,0)}
+  #plier,#outils [data-z]{display:none}
+
+  /* onglets */
+  #tabs{display:block;position:fixed;left:0;right:0;bottom:0;height:var(--hb);z-index:7;padding:0 4px env(safe-area-inset-bottom);background:var(--cadre);border-top:1px solid #000;box-shadow:inset 0 2px 0 #ffffff59,0 -4px 12px #0008}
+  nav{height:100%;padding:5px 0;gap:3px!important}
+  nav button{height:100%;margin:0;border:2px solid #0c0e0a;border-radius:9px;align-content:center;gap:1px;background:repeating-linear-gradient(0deg,#0000 0 2px,#0003 2px 3px),linear-gradient(var(--btn2),var(--btn));overflow:hidden}
+  nav button::after{content:attr(title);font:10.5px/1.1 Titre;letter-spacing:0;color:var(--texte);white-space:nowrap}
+  nav button[data-o=progres]::after{content:"Progrès"}
+  nav button i{width:22px;height:22px}
+  nav button.on{background:var(--btn)}
+  &:not(.plie) nav button.on{background:var(--vif2);border-color:var(--sel)}&:not(.plie) nav button.on::after{color:#fff}
+  &.plie nav button.on i{background:var(--texte)}
+
+  /* panneaux et fiches : des feuilles qui montent du bas */
+  #scab,#detail,#fiche{position:fixed;left:0;right:0;top:auto;bottom:var(--hb);width:auto;max-width:none;min-width:0;margin:0;transition:none;border:5px solid var(--metal);border-bottom:0;outline:1px solid #000;border-radius:18px 18px 0 0;box-shadow:0 -6px 18px #0009;animation:monte .2s ease-out;z-index:5}
+  #scab,#detail{height:var(--hm)}
+  #detail{z-index:6;background:var(--metal)}
+  #fiche{z-index:6;max-height:60dvh;padding:0 12px 12px}
+  &.haut #scab,&.haut #detail,&.haut #fiche{height:calc(100dvh - var(--hb) - 10px - env(safe-area-inset-top));max-height:none}
+  &.plie #scab,#scab::after{display:none}
+  &:has(#fiche:not([hidden])) #scab,&:has(#fiche:not([hidden])) #detail{visibility:hidden}
+  &:has(#detail:not([hidden])) #scab{visibility:hidden}
+  #scab .ecran,#detail .ecran{inset:0;border:0;border-radius:13px 13px 0 0}
+  header{height:16px;padding:0;touch-action:none;position:relative}
+  header::before,.dh::before,#fiche>.h::before{content:"";position:absolute;left:50%;top:6px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:var(--gris)}
+  #scab h1{display:block;margin:0 60px 8px 16px;font-size:22px;line-height:32px;touch-action:none}
+  #fermeP{display:grid;place-items:center;position:absolute;right:6px;top:6px;width:46px;height:42px;font:24px Titre;z-index:1;border-radius:9px}
+  .cherche{margin:0 12px 8px}.cherche input{height:46px;font-size:17px}
+  #corps{padding:0 10px 16px}
+  .dh{height:54px;padding:8px 8px 0;touch-action:none;position:relative}.dh button{width:46px;height:44px}
+  #detail .gi{height:96px;margin:-14px 60px 4px}#detail .gi .ic{zoom:.8}.dc h1,.ecr h1{display:block}
+  .dc{padding:0 14px 18px}
+
+  /* fiche d'un objet */
+  #fiche>.h{position:sticky;top:0;z-index:2;margin:0 -12px;padding:16px 8px 8px 12px;background:linear-gradient(color-mix(in srgb,var(--base) 92%,#000),color-mix(in srgb,var(--base) 86%,#000));touch-action:none}
+  #fiche .x{width:46px;height:46px}
+  .v3{height:min(190px,24dvh);margin-top:6px}
+  #fiche.grand{width:auto;max-height:calc(100dvh - var(--hb) - 10px - env(safe-area-inset-top))}#fiche.grand .v3{height:52dvh;min-height:0}
+  .ligne .b{min-width:0;min-height:48px;padding:3px 6px}#fiche .ligne{flex-wrap:wrap}#fiche .ligne .b{min-width:calc(50% - 4px)}
+  .etn button{height:46px}
+
+  /* haut de l'écran : joueurs, messages */
+  #joueurs{display:flex;left:var(--g8);right:8px;top:calc(8px + env(safe-area-inset-top));margin:0;transform:none;gap:6px;overflow-x:auto;scrollbar-width:none;pointer-events:none}
+  .jc{padding:4px;border-radius:12px;background:var(--cadre);box-shadow:inset 0 0 0 1px #ffffff59,0 3px 8px #0009;flex:none;pointer-events:auto}
+  .jc .ec{min-height:42px;padding:3px 8px 3px 4px;gap:7px;border-width:2px}.jc img{width:32px;height:32px}.jc small{display:none}
+  .jc .n{display:block;max-width:84px;overflow:hidden;text-overflow:ellipsis}.jc.cx .n{max-width:none}.jc .led{align-self:center;margin:0}
+  #joueurs:has(.jc:nth-child(4)) .n{max-width:52px}#joueurs:has(.jc:nth-child(5)) .n{display:none}
+  #info,#foc,#pose{left:var(--g8);right:8px;top:calc(68px + env(safe-area-inset-top));width:auto;max-width:none;transform:none;margin:0;padding:4px;gap:4px;background:var(--cadre)}
+  #info>span{flex:1;font-size:16px;line-height:1.25;border-width:2px;padding:6px 10px;overflow:hidden;max-height:none}#info>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;padding-bottom:0;margin-bottom:0}#info.tout>span{-webkit-line-clamp:none}
+  #foc{top:calc(68px + env(safe-area-inset-top))!important}
+  #info button,#foc button{width:46px;min-height:46px;height:auto;border-width:2px}
+  #foc{display:flex}#foc[hidden],#pose[hidden]{display:none}#foc>span,#pose>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;border-width:2px;align-content:center}#foc>span{white-space:nowrap}
+  &.feuille #info,&:has(#foc:not([hidden])) #info,&.pose #info,&.pose #foc{display:none}
+  #annonces{top:calc(68px + env(safe-area-inset-top));bottom:auto;left:var(--g8);right:8px;width:auto;transform:none;z-index:8}
+
+  /* bas de la carte */
+  #cartes,#outils{top:auto;bottom:calc(var(--s,0px) + 10px);margin:0;transform:none;flex-direction:row;padding:4px;gap:4px;border-radius:13px;background:var(--cadre);z-index:3}
+  #cartes{left:var(--g8);right:auto}#cartes button{height:44px;padding:0 12px;border-width:2px}
+  #outils{display:flex;right:8px}#outils button{width:46px;height:44px;border-width:2px}
+  #cadran{position:static;border-radius:10px;overflow:hidden}#cadran img{width:38px;height:38px;object-fit:contain}
+  #zone{left:calc(50% + var(--g,0px)/2);display:block;bottom:calc(var(--s,0px) + 72px);margin:0;font-size:14px;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis}
+  #zone:empty,&.feuille #zone,&:has(#guide:not([hidden])) #zone{display:none}
+  #guide{left:var(--g8);right:8px;bottom:calc(var(--s,0px) + 70px);max-width:none;transform:none;padding:4px;background:var(--cadre);z-index:4}#guide[hidden]{display:none}#guide span{flex:1}#guide button{min-height:44px}
+
+  /* choix de la partie */
+  .boite{width:calc(100vw - 16px);padding:6px;background:var(--cadre)}.ecr{max-height:calc(100dvh - 32px);padding:10px}.sv{gap:9px;flex-wrap:nowrap}.sv img,.sv0{width:84px;height:52px}.sv b{font-size:16px}.sv small,.sv .der{font-size:15px}
+  #accueil img{width:min(320px,80vw)}
+}
+/* téléphone couché : onglets à gauche, panneau à côté, carte à droite */
+body.tel.tel.tel.lat{
+  --hb:0px;--hr:calc(56px + env(safe-area-inset-left));
+  #tabs{right:auto;top:0;bottom:0;width:var(--hr);height:auto;padding:0 0 0 env(safe-area-inset-left);border-top:0;border-right:1px solid #000}
+  nav{flex-direction:column;padding:4px}nav button{height:auto;min-height:0;width:100%}nav button::after{display:none}
+  #scab,#detail,#fiche{left:var(--hr);right:auto;top:0;bottom:0;width:min(370px,46vw);height:100dvh;max-height:none;border:0;border-right:5px solid var(--metal);border-radius:0;animation-name:entre}
+  #scab .ecran,#detail .ecran{border-radius:0}
+  header{height:4px}header::before,.dh::before,#fiche>.h::before{display:none}
+  #fiche>.h{padding-top:8px}.v3{height:44dvh}#fiche.grand{width:min(620px,72vw)}#fiche.grand .v3{height:62dvh}
+  .boite{width:min(620px,calc(100vw - 16px))}
+  #info,#foc,#pose{right:auto;max-width:min(430px,calc(100vw - var(--g,0px) - 16px))}
+  #zone{bottom:14px}#guide{bottom:66px;right:auto;max-width:calc(100vw - var(--g,0px) - 16px)}
+}
+@media(prefers-reduced-motion:reduce){body.tel.tel.tel{#scab,#detail,#fiche{animation:none}}}
+@media(max-width:380px){body.tel.tel.tel{#joueurs{gap:4px}.jc:not(.cx) .led{display:none}.jc .n{max-width:66px;font-size:14px}nav button::after{font-size:9.5px}}}

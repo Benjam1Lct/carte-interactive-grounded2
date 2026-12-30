@@ -1,0 +1,2 @@
+import{c,ouvre,objet,schema,Lecteur}from'./commun.mjs';
+export function table(g){const o=ouvre(g);if(!o)return null;const p=o.p,e=p.exports.find(e=>/DataTable$/.test(e.classe?.nom));const l=new Lecteur(schema,p,p.b,e.off),t=l.objet(e.classe.nom);const r=p.idx(t.RowStruct)?.nom;l.p+=4;const L=new Map();if(!schema.S[r])return{r,L,p};const n=l.i32();for(let i=0;i<n;i++){const k=l.fname();try{L.set(k,l.objet(r))}catch(x){L.err=x.message;break}}return{r,L,p}}

@@ -1,0 +1,7 @@
+// Échelles et téléporteurs, absents de la carte de navigation des créatures -> donnees/passages.json. Usage : <Paks> (après acteurs.mjs)
+import{c,ouvre,fs,DON}from'./commun.mjs';import{lireObjet}from'./classes.mjs';
+const A=[0,1,2].flatMap(i=>JSON.parse(fs.readFileSync(new URL('sortie/acteurs'+i+'.json',import.meta.url)))),carte=new Map();for(const f of c.fichiers.keys())if(f.endsWith('.umap'))carte.set(f.split('/').pop().slice(0,-5),f);
+const ouv=new Map(),lire=x=>{let p=ouv.get(x.f);if(!p)ouv.set(x.f,p=ouvre('/Game/'+carte.get(x.f).slice(16,-5)).p);try{return[p,lireObjet(p,p.exports[x.i])]}catch(e){return[p,e.o||{}]}};
+const R=[],T=new Map();for(const x of A){if(!x.pos)continue;const g=x.g||'';if(/\/BP_Teleporter$/.test(g))T.set(x.nom,x);else if(/\/BP_LDI_Ladder_/.test(g)){const[,o]=lire(x);R.push({t:'echelle',a:x.pos,n:typeof o.LadderStackSize==='number'?o.LadderStackSize:1,g:g.split('/').pop()})}}
+const vu=new Set();for(const[n,x]of T){const[p,o]=lire(x),v=o.PartnerPad,b=v>0?T.get(p.exports[v-1]?.nom):null;if(!b){console.log('sans partenaire',n,x.pos.join());continue}const k=[n,b.nom].sort().join();if(vu.has(k))continue;vu.add(k);const ferme=o.IsLocked||lire(b)[1].IsLocked;R.push({t:'tube',a:x.pos,b:b.pos,...(ferme?{ferme:1}:{})})}
+fs.writeFileSync(new URL('passages.json',DON),JSON.stringify(R));console.log(R.filter(x=>x.t==='tube').length,'tubes');for(const x of R.filter(x=>x.t==='echelle'))console.log(x.g,x.n,x.a.join());

@@ -1,0 +1,16 @@
+// Lien officiel du jeu entre un modèle du décor et l'objet récoltable qu'il devient (GlobalFoliageData), avec ce qu'il donne -> sortie/recolte.json
+import{ouvre,json,fs}from'./commun.mjs';import{classeBP,lireObjet,defauts}from'./classes.mjs';import{table}from'./tables.mjs';
+const base=x=>x&&!/^None/.test(x)?x.split('.')[0]:null,TX=json('sortie/textes.json'),tx=(s,d)=>{const i=s?.StringID;return i>=0?TX[{2:'game/items',75:'game/harvestnodes'}[s.StringTableID??d]]?.[i]?.trim()||null:null};
+const IT=table('/Game/Blueprints/Items/Table_AllItems').L,HV=table('/Game/Blueprints/DataTables/Table_AllHarvestNodes').L,act=new Map();
+for(const[k,v]of IT){const a=base(v.WorldActor);if(a&&!act.has(a))act.set(a,['i',k])}for(const[k,v]of HV)for(const n of['Actor','ActorFlipped']){const a=base(v.PlacementData?.[n]);if(a&&!act.has(a))act.set(a,['n',k])}
+const it=k=>{const v=IT.get(k);return v&&{nom:tx(v.LocalizedDisplayName),ico:base(v.Icon),desc:tx(v.LocalizedDescription)}};
+// identité d'un objet du monde : ressource à ramasser (o) ou à casser (n)
+export function qui(g){const a=act.get(g);let r=a&&(a[0]==='i'?{o:1,...it(a[1])}:{nom:tx(HV.get(a[1]).DisplayName),ico:base(HV.get(a[1]).IconSoft)});if(r?.nom)return r;const D=defauts(g),k=D.PlacedItemData?.v?.RowName;if(k&&IT.has(k))return{o:1,...it(k)};const q=D.NodeData?.v?.RowName;if(q&&HV.has(q))return{nom:tx(HV.get(q).DisplayName),ico:base(HV.get(q).IconSoft)};
+  const nom=tx(D.DisplayName?.v,75);if(!nom)return null;for(const v of HV.values())if(tx(v.DisplayName)===nom)return{nom,ico:base(v.IconSoft)};return{nom,ico:null}}
+// ce que donne un objet : [nom, quantité sûre, 1 si seulement parfois]
+export function donne(g,prof=0){const m=new Map();const met=(n,q,s)=>{const o=m.get(n)||m.set(n,[0,1]).get(n);if(s)o[1]=Math.min(o[1],1);else{o[0]+=q;o[1]=0}};
+  for(const q of classeBP(g)?.chaine||[]){const{p}=ouvre(q);let vu=0;for(const e of p.exports)if(e.classe?.nom==='LootComponent'){let o;try{o=lireObjet(p,e)}catch(x){o=x.o||{}}for(const i of o.Items||[]){vu=1;const s=(i.DropChance??1)<.99||(i.RequiredNewGamePlusTier||0)>0;const f=i.ItemData?.RowName&&it(i.ItemData.RowName);if(f?.nom)met(f.nom,i.Count||1,s);else{const a=base(i.ActorToSpawn);if(a&&a!==g&&prof<3){const w=qui(a);if(w?.o)met(w.nom,i.Count||1,s);else for(const[n,k,z]of donne(a,prof+1))met(n,k*(i.Count||1),s||z)}}}}if(vu)break}
+  return[...m].map(([n,[q,s]])=>s?[n,0,1]:[n,q])}
+if(process.argv[1]?.endsWith('recolte.mjs')){const{p}=ouvre('/Game/Blueprints/Global/GlobalFoliageData'),e=p.exports.find(e=>e.classe?.nom==='GlobalFoliageData');let x;try{x=lireObjet(p,e)}catch(z){x=z.o||{}}const R={},sans=[];
+  for(const[m,v]of x.FoliageMappings){const a=p.idx(m)?.paquet,g=p.idx(v.FoliageBlueprintClass)?.paquet;if(!a||!g)continue;let w=null,d=[];try{w=qui(g);d=donne(g)}catch(z){sans.push(a.split('/').pop()+' '+z.message);continue}if(!w?.nom){sans.push(a.split('/').pop()+' <- '+g.split('/').pop()+(d.length?' '+JSON.stringify(d):''));continue}R[a]={g,...w,...(d.length?{d}:{})}}
+  fs.writeFileSync('sortie/recolte.json',JSON.stringify(R));console.log(Object.keys(R).length,'modèles récoltables, sans nom :',sans.length);if(process.env.DETAIL){for(const a in R)console.log(a.split('/').pop(),'|',R[a].nom,R[a].o?'(objet)':'',R[a].ico?'':'SANS ICÔNE',JSON.stringify(R[a].d||''));console.log(sans.join('\n'))}}

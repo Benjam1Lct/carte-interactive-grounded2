@@ -1,0 +1,10 @@
+// Étape E : réunit les parties et écrit l'index lu par la carte.
+import{c,ouvre,json,schema,fs,DON}from'./commun.mjs';import{lireTexture}from'./texture.mjs';import{pipeline}from'stream/promises';
+const plan=json('sortie/plan.json'),sol=json('sortie/sol.json');
+async function joindre(n,nb,sortie){const o=fs.createWriteStream(new URL(sortie,DON)),idx={};let d=0;for(let i=0;i<nb;i++){const u=new URL('sortie/'+n+i+'.bin',import.meta.url),j=json('sortie/'+n+i+'.json');for(const k in j){if(n==='tex')for(const m of j[k].m)m[2]+=d;else{j[k].o+=d;for(const h of j[k].h||[])h.o+=d}idx[k]=j[k]}d+=fs.statSync(u).size;await pipeline(fs.createReadStream(u),o,{end:false})}o.end();return idx}
+const M=await joindre('mail',4,'maillages.bin'),T=await joindre('tex',3,'textures.bin');
+const noms={Dirt:'T_Ground_Cluttered',Grass:'T_Ground_Mud_Bare',DryDirt:'T_Ground_Dry',Rocks:'T_Ground_Sand_01',Pebbles:'T_Ground_Sand_01',Puddles:'T_Ground_Mud_Bare',BedRock:'T_AntHills_BedRock_Mud_A',Ash:'T_Ash_01',Ash02:'T_Ash_02',DarkAsh:'T_Ash_02',sombre:'T_Ash_02'},couches=[],bouts=[];let pos=0;
+for(const[k,b]of Object.entries(noms)){const r={k};for(const[t,suf]of[['d',k==='sombre'||k==='DarkAsh'?['_C_dark','_C']:['_C','_D','_basecolor']],['n',['_N','_normal']]]){let f;for(const s of suf)f??=[...c.fichiers.keys()].find(f=>f.endsWith('/'+b+s+'.uasset'));const o=ouvre('/Game/'+f.slice(16,-7)),x=lireTexture(c,o.p,o.f,schema,o.p.exports.find(e=>e.classe?.nom==='Texture2D'),512);r[t]={f:x.fmt.slice(3),m:x.mips.map(m=>{bouts.push(m.d);pos+=m.d.length;return[m.w,m.h,pos-m.d.length,m.d.length]})}}couches.push(r)}
+fs.writeFileSync(new URL('couches.bin',DON),Buffer.concat(bouts));
+fs.writeFileSync(new URL('monde.json',DON),JSON.stringify({maillages:plan.maillages.map((g,i)=>M[i]?{...M[i],nom:g.split('/').pop(),f:/Anthill|AntHill|Tunnel|Cave|Burrow/i.test(g)?1:0}:null),textures:plan.texs.map((t,i)=>T[i]||null),mats:plan.mats,table:plan.table,sol,couches,dm:plan.dm,decals:plan.decals,feux:plan.feux}));
+console.log(couches.map(x=>x.k+' '+x.d.f+' '+x.d.m[0][0]+' '+x.n.f).join(', '),fs.readdirSync(DON).map(f=>f+' '+(fs.statSync(new URL(f,DON)).size/1e6).toFixed(1)));
