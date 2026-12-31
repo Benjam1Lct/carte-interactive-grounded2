@@ -13,6 +13,7 @@ class Processus(C.Structure):
 K.Process32FirstW.argtypes = K.Process32NextW.argtypes = [W.HANDLE, C.POINTER(Processus)]
 O = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reperes.json')))
 P, CL = O['props'], O['classes']
+PERSO = {'': 'max', '_Male02': 'pete', '_Female': 'willow', '_Female02': 'hoops', '_MrBones': 'ossandra'}
 CLASSE, SUPER = 0x10, 0x40  # UObject::ClassPrivate, UStruct::SuperStruct
 
 class Jeu:
@@ -67,6 +68,35 @@ class Jeu:
             e = s.ptr(s.blocs + 8 * (i >> 16)) + 2 * (i & 0xffff); h = s.lire(e, 2); l = struct.unpack('<H', h)[0] >> 6 if h else 0
             s.mots[i] = (s.lire(e + 2, l) or b'').decode('latin1')
         return s.mots[i] + (f'_{n-1}' if n else '')
+    def betes(s, noms, pause=lambda: 0):  # créatures présentes autour du joueur : [(adresse, classe, position)], pour les classes demandées
+        w = s.monde(); Q = P['World']
+        if not w: return []
+        if getattr(s, 'classesB', None) is None or s.videB < time.time(): s.classesB = {}; s.vuB = {}; s.videB = time.time() + 30; s.acteurs = getattr(s, 'acteurs', 0)
+        if not s.acteurs:  # la liste des acteurs d'un niveau n'est pas décrite par le jeu : on la reconnaît à son contenu
+            lv = s.ptr(w + Q['PersistentLevel'])
+            for o in range(0x40, 0x200, 8):
+                t, n = s.tab(lv + o); b = s.lire(t, 8 * min(n, 40)) if n > 20 else None
+                if b and sum(1 for (x,) in struct.iter_unpack('<Q', b) if x and s.est(x, 'Actor')) > .6 * len(b) / 8: s.acteurs = o; break
+            else: return []
+        t, n = s.tab(w + Q['Levels']); out = []; V = s.vuB
+        for (l,) in struct.iter_unpack('<Q', s.lire(t, 8 * n) or b'') if 0 < n < 5000 else ():
+            a, m = s.tab(l + s.acteurs) if l else (0, 0); b = s.lire(a, 8 * m) if m else None
+            for (o,) in struct.iter_unpack('<Q', b[:len(b) & ~7] if b else b''):
+                if not o: continue
+                if o not in V:
+                    k = s.ptr(o + CLASSE)
+                    if k not in s.classesB: s.classesB[k] = re.sub(r'_C$', '', s.nom(k + 0x18)) if s.est(o, 'Character') else ''
+                    V[o] = s.classesB[k]
+                    if len(V) % 150 == 0: pause()
+                if V[o] in noms:
+                    p = s.place(o)
+                    if p: out.append((o, V[o], p))
+            pause()
+        return out
+    def place(s, o):  # position d'un acteur, ou None s'il a disparu
+        r = s.ptr(o + P['Actor']['RootComponent']); b = s.lire(r + P['SceneComponent']['RelativeLocation'], 24) if r else None
+        p = struct.unpack('<3d', b) if b and len(b) == 24 else None
+        return p if p and all(math.isfinite(v) and abs(v) < 1e6 for v in p) and any(p) else None
     def progres(s, gs, d, n):  # lieux découverts et objets clés obtenus par le groupe
         if time.time() - s.tp < 1: return s.prog
         s.tp = time.time(); pc = s.ptr(gs + P['InGameGameState']['PartyComponent']); Q = P['PartyComponent']; lieux, cles = set(), set()
@@ -188,6 +218,11 @@ class Jeu:
                     if all(abs(sum(v * v for v in q[:4]) - 1) < .01 and max(map(abs, q[4:])) < 1e4 for q in os_): e['os'] = [round(v, 4 if i < 4 else 2) for q in os_ for i, v in enumerate(q)]; break
             out.append(e)
         return out if out and 'os' in out[0] else []
+    def moi(s):  # nom du joueur de ce PC
+        w = s.monde(); gi = s.ptr(w + P['World']['OwningGameInstance']) if w else 0; a, n = s.tab(gi + P['GameInstance']['LocalPlayers']) if gi else (0, 0)
+        pc = s.ptr(s.ptr(a) + P['Player']['PlayerController']) if n else 0; ps = s.ptr(pc + P['Controller']['PlayerState']) if pc else 0
+        if not ps or not s.ptr(ps + P['PlayerState']['PawnPrivate']): return ''
+        a, l = s.tab(ps + P['PlayerState']['PlayerNamePrivate']); return (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
     def etat(s):
         w = s.monde(); gs = s.ptr(w + P['World']['GameState']) if w else 0
         if not gs: return {'joueurs': [], 'info': 'pas en partie'}
@@ -210,8 +245,10 @@ class Jeu:
                     except Exception: pass
                     try: j['corps'] = s.corps(pw, r)
                     except Exception: pass
+                k = re.fullmatch(r'BP_SurvivalPlayerCharacter(\w*?)_C', s.nom(s.ptr(pw + CLASSE) + 0x18))
+                if k and k[1] in PERSO: j['perso'] = PERSO[k[1]]
             js.append(j)
-        e = {'joueurs': js, 'collectibles': []}
+        e = {'joueurs': js, 'collectibles': [], 'moi': s.moi()}
         if s.est(gs, 'SurvivalGameState'):
             try: e.update(s.progres(gs, d, n))
             except Exception as x: e['alerte'] = str(x)
@@ -226,8 +263,8 @@ if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8'); j = None
     while True:
         try:
-            j = j or Jeu(); e = j.etat()
-            if not e['joueurs'] and not j.monde(): raise RuntimeError('monde introuvable')
+            j = j or Jeu(); e = {'joueurs': [], 'moi': j.moi()} if '--moi' in sys.argv else j.etat()  # --moi : seulement le nom, pour le petit client
+            if not e['joueurs'] and not e.get('moi') and not j.monde(): raise RuntimeError('monde introuvable')
         except Exception as x:
             if j and j.h: K.CloseHandle(W.HANDLE(j.h))
             j = None; e = {'joueurs': [], 'info': str(x)}

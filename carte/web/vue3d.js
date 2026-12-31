@@ -18,7 +18,7 @@ export function vue3D(base,{atlas,reglages}){
   const perdu=()=>{if(morte)return;if(TACTILE)compter();morte=true;tour++;cle='';attente('La vue 3D s’est arrêtée. La carte continue sans elle.')};
   const bouton=document.createElement('button');bouton.className='b v3b';bouton.textContent='Afficher la vue 3D';bouton.hidden=true;bouton.onclick=e=>{e.stopPropagation();force=true;bouton.hidden=true;if(ouverte)montrer(...ouverte)};boite.append(bouton);
   const attente=x=>{mot.textContent=x||'';boite.classList.toggle('prete',!x)};
-  const demarrer=()=>dem??=creer(toile,base,{fin:true,perdu}).then(async c=>{c.regler({...reglages(),plan:false,...(TACTILE&&arrets?{qualite:'leger'}:{})});c.atlas(...atlas);await c.pret;return C=c}).catch(e=>{dem=null;throw e});
+  const demarrer=()=>dem??=creer(toile,base,{fin:!TACTILE,leger:TACTILE,perdu}).then(async c=>{c.regler({...reglages(),plan:false,...(TACTILE&&arrets?{qualite:'leger'}:{})});c.atlas(...atlas);await c.pret;return C=c}).catch(e=>{dem=null;throw e});
   let CR=null,bete=null;const creatures=()=>CR??=fetch(base+'creatures.json').then(r=>r.ok?r.json():{}).catch(()=>({}));
   // cherche un côté d'où l'objet se voit ; le décor reste entier, le bouton « Voir à travers » l'ouvre au besoin
   async function montrer(k,o){if(k===cle||morte)return;ouverte=[k,o];if((TACTILE&&arrets>1||SANS)&&!force){attente('');boite.classList.remove('prete');bouton.hidden=false;return}bouton.hidden=true;cle=k;temoin(true);const n=++tour;attente(C?'Chargement de la vue 3D…':'Préparation de la vue 3D, plus long la première fois…');

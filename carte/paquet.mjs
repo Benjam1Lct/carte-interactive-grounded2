@@ -1,0 +1,9 @@
+// Le petit client en un seul fichier .zip, fabriqué à la demande : http://grounded.local/joueur.zip
+import crypto from'crypto';import fs from'fs';import path from'path';import zlib from'zlib';import{fileURLToPath}from'url';
+const R=path.join(path.dirname(fileURLToPath(import.meta.url)),'..');
+export const FICHIERS=[['Installer (joueur).cmd','Installer.cmd'],['Désinstaller (joueur).cmd','Desinstaller.cmd'],...['joueur','installer-joueur','maj-joueur','paquet','jeu','reseau'].map(f=>[`carte/${f}.mjs`,`carte/${f}.mjs`]),...['direct','guide','placer'].map(f=>[`carte/${f}.py`,`carte/${f}.py`]),['essai/version.py','essai/version.py'],['LICENSE','LICENSE']];
+const T=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^n>>>1:n>>>1;return n>>>0}),crc=b=>{let c=~0;for(const x of b)c=T[(c^x)&255]^c>>>8;return~c>>>0};
+// pub : clé publique de cette carte, avec laquelle le client vérifie ses mises à jour
+export function paquet(pub=crypto.createPublicKey(fs.readFileSync(path.join(R,'carte/cle-maj.pem'))).export({type:'spki',format:'pem'})){const A=[],D=[],L=[...FICHIERS.map(([de,vers])=>[vers,fs.readFileSync(path.join(R,de))]),['carte/carte.pub',Buffer.from(pub)]];let o=0;for(const[vers,b]of L){const z=zlib.deflateRawSync(b),n=Buffer.from('Guide Grounded 2/'+vers),h=Buffer.alloc(26);h.writeUInt16LE(20,0);h.writeUInt16LE(0x800,2);h.writeUInt16LE(8,4);h.writeUInt16LE(0,6);h.writeUInt16LE(0x5a21,8);h.writeUInt32LE(crc(b),10);h.writeUInt32LE(z.length,14);h.writeUInt32LE(b.length,18);h.writeUInt16LE(n.length,22);
+    A.push(Buffer.from('PK\x03\x04','latin1'),h,n,z);const c=Buffer.alloc(16);c.writeUInt32LE(o,12);D.push(Buffer.from('PK\x01\x02\x14\x00','latin1'),h,c.subarray(2),n);o+=30+n.length+z.length}
+  const d=Buffer.concat(D),e=Buffer.alloc(22);e.write('PK\x05\x06','latin1');e.writeUInt16LE(L.length,8);e.writeUInt16LE(L.length,10);e.writeUInt32LE(d.length,12);e.writeUInt32LE(o,16);return Buffer.concat([...A,d,e])}

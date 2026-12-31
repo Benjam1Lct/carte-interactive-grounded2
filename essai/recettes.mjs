@@ -1,7 +1,7 @@
 // Recettes, onglets de l'établi et objets du jeu, en français -> carte/donnees/recettes.json + objets.png (icônes)
 import{c,ouvre,schema,json,fs}from'./commun.mjs';import{lireObjet,defauts}from'./classes.mjs';import{table}from'./tables.mjs';import{lireTexture}from'./texture.mjs';import{rgba,reduit,png}from'./image.mjs';
 const SORT=new URL(process.env.CARTE_DON||'../carte/donnees/',import.meta.url),base=x=>x&&!/^None/.test(x)?x.split('.')[0]:null;
-import{Lecteur}from'./proprietes.mjs';
+import{Lecteur}from'./proprietes.mjs';import{bestiaire,NOMS,ICO}from'./bestiaire.mjs';
 const TX=json('sortie/textes.json'),TB={0:'game/gui',1:'game/gui',2:'game/items',22:'game/buildings',29:'game/techtree'},tx=s=>s?.StringID>=0?TX[TB[s.StringTableID]]?.[s.StringID]?.replace(/<[^>]*>/g,'').replace(/\r/g,'').trim()||null:null;
 const IT=table('/Game/Blueprints/Items/Table_AllItems').L,R=table('/Game/Blueprints/Items/Table_CraftingRecipes').L,BT=table('/Game/Blueprints/Items/Table_AllBuildings').L;
 // ---- icônes
@@ -36,7 +36,7 @@ for(const[k,v]of TT){const b=k.replace('TechTree',''),q=fT.find(f=>f.endsWith('_
 {const{p}=ouvre('/Game/Blueprints/Global/GlobalItemData'),e=p.exports[0],l=new Lecteur(schema,p,p.b,e.off);l.fin=e.off+e.taille;l.partiel=true;let o;try{o=l.objet('GlobalItemData')}catch(z){o=z.o} // la lecture s'arrête plus loin dans le fichier, après les niveaux
   (o?.ResearchLevels||[]).forEach((x,i)=>{for(const r of x.UnlockRecipes||[])met(r.RowName,{v:i+1,nom:tx(x.LocalizedDisplayName)||'',s:x.ResearchPointThreshold})});if(!o?.ResearchLevels)console.log('niveaux de recherche illisibles')}
 // données par un script de rencontre, lu dans BP_BossManager_Centipede et BP_Temite_Queen_Interact
-met('BossKeyCentipede',{x:'Donnée sur place, à l’arène du mille-pattes Skritch.'});met('TermiteDelight',{x:'Donnée par la Reine des termites, en allant la voir.'});
+met('BossKeyCentipede',{x:'Donnée sur place, à l’arène du mille-pattes Skritch.'});met('Popsickle',{x:'Récupère d’abord les Faucilles de glace au Chariot de crèmes glacées (carte : Armes spéciales).'});met('TermiteDelight',{x:'Donnée par la Reine des termites, en allant la voir.'});
 for(const k of new Set([...deb.values()].flat().flatMap(x=>[x.o,x.p]).filter(Boolean)))noms[k]=tx(IT.get(k)?.LocalizedDisplayName)||k;
 for(const r of recettes){const vu=new Set(),L=r.k.flatMap(k=>deb.get(k.toLowerCase())||[]).filter(x=>{const s=JSON.stringify(x);return!vu.has(s)&&vu.add(s)});if(L.length)r.d=L}
 for(const o of omni)for(const n in o.niv){const L=deb.get(o.niv[n].k.toLowerCase());if(L)o.niv[n].d=L}
@@ -48,10 +48,12 @@ const BO=[['Tarantula','Axl','arène'],['Lizard','Seigneur Dozer','arène'],['Ce
 for(const[m,nom,lieu,et]of BO){const a=ACT.find(a=>a.g.endsWith('/BP_BossManager_'+m));if(!a){console.log('arène absente',m);continue}const o=lits(a.i+1),pos=i=>i>0?lits(lits(i).RootComponent).RelativeLocation:null,sr=defauts(a.g).SummonRecipe?.v?.RowName;let inv=null;
   if(sr){const f=[...c.fichiers.keys()].find(f=>f.endsWith(`/Table_BossSummonRecipes_${sr}.uasset`));inv=(table('/Game/'+f.slice(16,-7)).L.get(sr)?.Requirements||[]).map(r=>[r.Item?.RowName,r.ItemCount])}
   boss.push({m:'BP_BossManager_'+m,nom,...(et?{lieu,et:et.map(i=>propre(QT[i])),...(defauts(a.g).MaxKillCount?.v===1?{une:1}:{})}:{}),p:(pos(o.ItemSpawnPoint)||pos(o.BiometricScanner||o.ActivationSwitch)||a.pos).map(Math.round),...(inv?{inv}:{}),...(sr==='Centipede'?{reine:[-248031,65215,-2140],dons:[['OfferingTermiteQueenCentipede',1],['OfferingTermiteQueenPoisoned',0]]}:{})})}
+// ---- faiblesses, résistances et points faibles
+const faib=bestiaire(),deg=Object.fromEntries(Object.entries(NOMS).map(([k,n])=>[k,[n,ico('/Game/UI/Images/ItemStats/T_UI_Dmg_'+ICO[k])]])),FB={Tarantula:'BP_Spider_Tarantula_Boss',Lizard:'BP_Lizard_Augusta',Centipede:'BP_Centipede_Boss',SubjectV:'BP_SubjectV',SubjectV_Garden_PROTOWALL_5thMounted:'BP_SubjectV_Garden'};for(const b of boss){b.f=FB[b.m.slice(15)];if(!faib[b.f])throw Error('faiblesses absentes : '+b.m)}
 const nommes=[...new Set([...CDL].filter(([k])=>/Named/i.test(k)).map(([,v])=>propre(CH[v.CharacterName?.StringID])).filter(Boolean))];
 let four=null;{const v=table('/Game/Blueprints/Items/Table_BuildingRecipes').L.get('Smelter');if(v)four={k:'Smelter',nom:TX['game/buildings'][213],q:v.Requirements.map(r=>[r.Item?.RowName,r.ItemCount]),d:deb.get('smelter')||[]}}
 console.log(JSON.stringify({boss,nommes,four}));
 const N=32,H=Math.ceil(cell.length/N),I={w:N*64,h:H*64,d:Buffer.alloc(N*H*64*64*4)};cell.forEach((i,k)=>{const X=k%N*64+(64-i.w>>1),Y=(k/N|0)*64+(64-i.h>>1);for(let y=0;y<i.h;y++)i.d.copy(I.d,4*((Y+y)*I.w+X),4*y*i.w,4*(y+1)*i.w)});
-fs.writeFileSync(new URL('objets.png',SORT),png(I));fs.writeFileSync(new URL('recettes.json',SORT),JSON.stringify({atlas:[N,H],objets,onglets,bat,recettes,omni,noms,boss,nommes,four}));
+fs.writeFileSync(new URL('objets.png',SORT),png(I));fs.writeFileSync(new URL('recettes.json',SORT),JSON.stringify({atlas:[N,H],objets,onglets,bat,recettes,omni,noms,boss,nommes,four,faib,deg}));
 console.log(JSON.stringify(omni).slice(0,3500),'sans image',Object.values(objets).filter(o=>o[1]<0).length);console.log('objets',Object.keys(objets).length,'icônes',cell.length,'recettes',recettes.length,'stations inconnues',[...inconnu],'coffres',Object.keys(bat).filter(k=>/Storage/.test(k)).map(k=>k+'='+bat[k]).join(', '));
 if(process.env.DETAIL){for(const o of onglets)console.log(o.nom,o.ico,o.sous.map(s=>s[1]+' '+recettes.filter(r=>r.c===s[0]||r.c.startsWith(s[0]+'.')).length).join(', '));console.log('hors onglet',recettes.filter(r=>!onglets.some(o=>o.t!==P&&(r.c===o.t||r.c.startsWith(o.t+'.')))).map(r=>r.k[0]+' '+r.c));const st={};for(const r of recettes)st[r.st]=(st[r.st]||0)+1;console.log(st,STA)}

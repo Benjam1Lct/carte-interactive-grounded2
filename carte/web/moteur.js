@@ -103,11 +103,14 @@ vec3 N=normalize(cross(dFdx(P),dFdy(P)));if(dot(N,oeil-P)<0.)N=-N;vec3 L=A.xyz-P
 if(B.w>-1.){float c=dot(-L,D);e*=B.w>0.?smoothstep(B.w,mix(B.w,1.,.35),c):max(c,0.);}vec3 E=B.rgb*e;float m=max(E.r,max(E.g,E.b));if(m<.002)discard;o=vec4(E/m*(1.-exp(-sqrt(m)*.25)),1.);}`;
 const inv4=m=>{const a=Array.from({length:4},(_,i)=>[...Array(8)].map((_,j)=>j<4?m[4*j+i]:j-4===i?1:0));for(let i=0;i<4;i++){let p=i;for(let k=i+1;k<4;k++)if(Math.abs(a[k][i])>Math.abs(a[p][i]))p=k;[a[i],a[p]]=[a[p],a[i]];const d=a[i][i];for(let j=0;j<8;j++)a[i][j]/=d;for(let k=0;k<4;k++)if(k!==i){const f=a[k][i];if(f)for(let j=0;j<8;j++)a[k][j]-=f*a[i][j]}}const r=new Float64Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)r[4*j+i]=a[i][j+4];return r};
 export async function creer(toile,base='donnees/',opt={}){
-  const g=toile.getContext('webgl2',{antialias:false,powerPreference:'high-performance',alpha:false});if(!g)throw Error('WebGL 2 indisponible');toile.addEventListener('webglcontextlost',e=>{e.preventDefault();window.jour?.('contexte perdu '+(opt.plat?'carte':'3D'));opt.perdu?.()});
+  // après une coupure de la puce graphique, le navigateur refuse parfois tout affichage jusqu'à 2 minutes : on redemande au lieu d'abandonner
+  let pq='';toile.addEventListener('webglcontextcreationerror',e=>pq=e.statusMessage||'');const ouvreGL=()=>toile.getContext('webgl2',{antialias:false,powerPreference:'high-performance',alpha:false})||toile.getContext('webgl2',{antialias:false,alpha:false});
+  let g=ouvreGL();if(!g&&opt.attend){window.jour?.('WebGL refusé : '+pq);for(let n=1;!g&&n<=100;n++){if(opt.attend(n)===false)break;await new Promise(r=>setTimeout(r,n<6?600:2500));if(!document.hidden)g=ouvreGL()}if(g)window.jour?.('WebGL revenu')}
+  if(!g)throw Error('WebGL 2 indisponible');toile.addEventListener('webglcontextlost',e=>{e.preventDefault();window.jour?.('contexte perdu '+(opt.plat?'carte':'3D'));opt.perdu?.()});toile.addEventListener('webglcontextrestored',()=>opt.rendu?.());
   const X={s3:g.getExtension('WEBGL_compressed_texture_s3tc'),sr:g.getExtension('WEBGL_compressed_texture_s3tc_srgb'),rg:g.getExtension('EXT_texture_compression_rgtc'),bp:g.getExtension('EXT_texture_compression_bptc'),an:g.getExtension('EXT_texture_filter_anisotropic')};
   if(/[?&]secours/.test(location.search))X.s3=X.sr=X.rg=X.bp=null;const manque=Object.keys(X).filter(k=>!X[k]).join('+');if(!X.s3||!X.sr||!X.rg||!X.bp)secours(g,X);
   // appareil léger (iPad) : les images y sont décodées en clair, donc bien plus lourdes ; tout est compté en mémoire réelle
-  const LEGER=!!X.clair&&!opt.plat;
+  const LEGER=(!!X.clair||!!opt.leger)&&!opt.plat;// un téléphone aux textures directes n'a pas pour autant la puce d'un PC
   const FMT={DXT1:[X.s3.COMPRESSED_RGBA_S3TC_DXT1_EXT,X.sr.COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT],DXT5:[X.s3.COMPRESSED_RGBA_S3TC_DXT5_EXT,X.sr.COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT],BC5:[X.rg.COMPRESSED_RED_GREEN_RGTC2_EXT,X.rg.COMPRESSED_RED_GREEN_RGTC2_EXT],BC4:[X.rg.COMPRESSED_RED_RGTC1_EXT,X.rg.COMPRESSED_RED_RGTC1_EXT],BC7:X.bp?[X.bp.COMPRESSED_RGBA_BPTC_UNORM_EXT,X.bp.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT]:null};
   // chaque programme n'est préparé qu'à sa première utilisation : la carte à plat n'en demande que deux
   const prog=(v,f)=>{let r=null;const x=()=>r??=monter(v,f);return{get p(){return x().p},get u(){return x().u}}};

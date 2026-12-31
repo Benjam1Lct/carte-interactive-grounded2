@@ -1,5 +1,5 @@
 // État de la partie : en direct dans la mémoire du jeu (lecture seule), sinon dernière sauvegarde.
-import{spawn,execFile}from'child_process';import crypto from'crypto';import fs from'fs';import path from'path';import os from'os';import{fileURLToPath}from'url';import{decompress}from'../outils/ooz-wasm/package/index.js';import{groupe,sac,coffres,omni,entete,boss,quetes}from'./sauvegarde.mjs';import{EXE,config,trouveSauvegardes,reperes,versions,empreinteD}from'./jeu.mjs';const CF=config(),PY=CF.python;
+import{spawn,execFile}from'child_process';import crypto from'crypto';import fs from'fs';import path from'path';import os from'os';import{fileURLToPath}from'url';import{decompress}from'../outils/ooz-wasm/package/index.js';import{groupe,sac,coffres,omni,entete,boss,quetes}from'./sauvegarde.mjs';import{EXE,config,trouveSauvegardes,reperes,versions,empreinteD}from'./jeu.mjs';import{regler,guider,lien,dit,guides,guidable,toi,estMoi,placerChez}from'./guides.mjs';const CF=config(),PY=CF.python;
 const SAUV=CF.sauvegardes||trouveSauvegardes(),ici=p=>fileURLToPath(new URL(p,import.meta.url));
 const ouvrir=f=>{const b=fs.readFileSync(f);return Buffer.from(decompress(b.subarray(8),b.readUInt32LE(0)))};
 function molaires(b){for(let o=0x80;o<0x2000;o++){const n=b.readUInt32LE(o);if(n<1||n>2000)continue;let q=o+8,r=[];for(let i=0;i<n;i++,q+=46){const t=b[q],s=b[q+1];if(t<1||t>4||s>2)break;const p=[0,1,2].map(k=>b.readDoubleLE(q+18+8*k));if(!p.every(v=>Math.abs(v)<1e6&&Math.abs(v)>1e-3))break;r.push({t,s,p})}if(r.length===n)return r}return[]}
@@ -20,11 +20,13 @@ export function connexion(id){const d=id?dossiers().find(d=>d.id===id):null;if(i
 function choisie(){const L=dossiers();return L.find(d=>d.monde===conn.monde&&d.t>conn.depuis)||L.find(d=>d.id===conn.id)||L.find(d=>d.monde===conn.monde)}
 // depuis quand chaque objet est obtenu : [dernière sauvegarde sans, première sauvegarde avec]
 let quand=null;async function historique(c){const m=choisie(),q={};let av=0;for(const d of dossiers().filter(d=>d.monde===c.monde&&d.t<=m.t).reverse()){await new Promise(r=>setTimeout(r,60));if(conn!==c)return;try{const G=groupe(ouvrir(path.join(d.p,'World.csav')));for(const k of[...G.cles,...G.connus])if(cles().has(k))q[k]??=[av,d.t];av=d.t}catch{}}if(conn===c){quand=q;ver++}}
+// quel personnage le joueur a choisi : sa couleur dans le jeu en dépend
+const PERSO={'':'max',_Male02:'pete',_Female:'willow',_Female02:'hoops',_MrBones:'ossandra'},perso=b=>PERSO[/BP_SurvivalPlayerCharacter(\w*?)_C\b/.exec(b.toString('latin1'))?.[1]];
 function lue(){if(!conn)return null;if(memo&&Date.now()-vuA<5000)return memo;vuA=Date.now();
   try{const d=choisie();
     if(!d)return{joueurs:[],collectibles:[],source:'rien'};if(memo&&memo.t===d.t&&memo.id===d.id)return memo;
     const w=ouvrir(path.join(d.p,'World.csav')),h=path.join(d.p,'HostPlayer.csav'),hote=fs.existsSync(h)?fs.readFileSync(h):null;
-    const joueurs=fs.readdirSync(d.p).filter(f=>/^Player_.*\.csav$/.test(f)).map(f=>{const b=ouvrir(path.join(d.p,f));return{hote:!!hote?.equals(fs.readFileSync(path.join(d.p,f))),p:place(b),sac:sac(b),omni:omni(b)}}).filter(j=>j.p).sort((a,b)=>b.hote-a.hote).map((j,i)=>({nom:'Joueur '+(i+1),p:j.p,ancien:true,sac:exact(j.sac),omni:j.omni}));
+    const joueurs=fs.readdirSync(d.p).filter(f=>/^Player_.*\.csav$/.test(f)).map(f=>{const b=ouvrir(path.join(d.p,f));return{hote:!!hote?.equals(fs.readFileSync(path.join(d.p,f))),p:place(b),sac:sac(b),omni:omni(b),perso:perso(b)}}).filter(j=>j.p).sort((a,b)=>b.hote-a.hote).map((j,i)=>({nom:'Joueur '+(i+1),p:j.p,ancien:true,sac:exact(j.sac),omni:j.omni,perso:j.perso}));
     const G=groupe(w),a=new Set([...G.cles,...G.connus]),tw=w.toString('latin1');
     return memo={id:d.id,source:'sauvegarde',t:d.t,joueurs,collectibles:molaires(w),lieux:G.lieux,boss:boss(w,tw),quetes:quetes(w,tw),cles:[...cles()].filter(k=>a.has(k)),recettes:G.recettes,coffres:rangs(coffres(w))}}
   catch{return memo||{joueurs:[],collectibles:[],source:'rien'}}}
@@ -42,7 +44,7 @@ let direct=null,reste='',info='';const dernier=new Map();let fini=true,py=null;
 let pasLu='';const verifie=()=>{if(!CF.exe)return;try{reperes(CF);pasLu=''}catch(e){pasLu=String(e.message).slice(0,200)}};
 const lance=()=>{verifie();if(pasLu){fini=true;py=null;info=pasLu;return}const moi=py=spawn(PY,['-I',ici('direct.py')],{stdio:['ignore','pipe','ignore'],windowsHide:true});py.on('error',()=>{fini=true;info='Python absent'});py.on('exit',()=>{if(!fini&&py===moi)setTimeout(()=>{if(!fini&&py===moi)lance()},5000)});
   py.stdout.setEncoding('utf8');reste='';py.stdout.on('data',d=>{if(py!==moi)return;reste+=d;const l=reste.split('\n');reste=l.pop();if(!l.length)return;try{const e=JSON.parse(l.at(-1));info=e.info||'';if(!e.joueurs.length||!e.lieux){direct=null;return}
-    if(e.coffres)e.coffres=rangs(e.coffres);for(const j of e.joueurs){if(j.sac)j.sac=exact(j.sac);if(j.p)dernier.set(j.nom,j.p);else if(dernier.has(j.nom)){j.p=dernier.get(j.nom);j.ancien=true}}direct={...e,joueurs:e.joueurs.filter(j=>j.p),source:'direct',t:Date.now()};retient(direct)}catch{}})};
+    if(e.coffres)e.coffres=rangs(e.coffres);for(const j of e.joueurs){if(j.sac)j.sac=exact(j.sac);if(j.p)dernier.set(j.nom,[j.p,j.perso]);else if(dernier.has(j.nom)){[j.p,j.perso]=dernier.get(j.nom);j.ancien=true}}direct={...e,joueurs:e.joueurs.filter(j=>j.p),source:'direct',t:Date.now()};retient(direct)}catch{}})};
 process.on('exit',()=>{fini=true;py?.kill()});for(const s of['SIGINT','SIGTERM'])process.on(s,()=>process.exit());
 // marques posées à la main (coffres fouillés, etc.), gardées dans un petit fichier à côté de la carte
 const FM=ici('marques.json');let marques=new Set();try{marques=new Set(JSON.parse(fs.readFileSync(FM)))}catch{}
@@ -51,18 +53,9 @@ export const marque=(id,oui)=>{if(!/^[\p{L}\p{N}_|'’ .,()\-]{1,90}@-?\d+,-?\d+
 const FE=ici('epingles.json');let epingles=[];try{epingles=JSON.parse(fs.readFileSync(FE))}catch{}
 // « Placer dans le jeu » : placer.py fait les gestes du joueur (M, viser, T, M) sur ce PC. Un seul à la fois, jamais plus de 25 s.
 let gestes=null;
-export function placer({p}){if(!Array.isArray(p)||!p.slice(0,2).every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)||p.length<2)throw Error('point');if(gestes)return Promise.resolve({erreur:'Un repère est déjà en train d’être posé.'});
+export function placer({p,qui}){if(!Array.isArray(p)||!p.slice(0,2).every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)||p.length<2)throw Error('point');if(qui&&!estMoi(String(qui)))return placerChez(qui,p);if(gestes)return Promise.resolve({erreur:'Un repère est déjà en train d’être posé.'});
   return gestes=new Promise(ok=>execFile(PY,['-I',ici('placer.py'),String(Math.round(p[0])),String(Math.round(p[1]))],{windowsHide:true,timeout:25000,env:{...process.env,PYTHONIOENCODING:'utf-8'}},(e,s)=>{gestes=null;try{ok(JSON.parse(s.trim().split('\n').at(-1)))}catch{ok({erreur:'Le repère n’a pas pu être posé dans le jeu.'})}}))}
-// « Guider dans le jeu » : guide.py dessine le chemin par-dessus le jeu. Il n'envoie rien au jeu.
-let gd=null;const zoneA=p=>p[0]>125000;
-export function guider({b,nom,stop}){if(gd){const g=gd;gd=null;clearInterval(g.h);g.py.stdin.end();setTimeout(()=>g.py.kill(),1500).unref()}if(stop)return{};
-  if(!Array.isArray(b)||b.length!==3||!b.every(v=>Number.isFinite(v)&&Math.abs(v)<1e6))throw Error('point');if(!direct||Date.now()-direct.t>4000)return{erreur:'Lance le jeu et entre dans ta partie, puis réessaie.'};
-  const n=String(nom??'').replace(/[\p{C}]/gu,'').trim().slice(0,60),g=gd={b,nom:n,py:spawn(PY,['-I',ici('guide.py')],{stdio:['pipe','pipe','ignore'],windowsHide:true})},dis=o=>{if(gd===g)g.py.stdin.write(JSON.stringify(o)+'\n')},fin=()=>{if(gd===g){clearInterval(g.h);gd=null}};
-  g.py.on('error',fin);g.py.on('exit',fin);g.py.stdin.on('error',()=>{});let r='';g.py.stdout.setEncoding('utf8').on('data',async d=>{r+=d;const L=r.split('\n');r=L.pop();for(const l of L){let m;try{m=JSON.parse(l)}catch{continue}if(m.fini||m.erreur){if(gd===g)guider({stop:1})}
-    if(m.recalcul&&gd===g){let pts=[];if(zoneA(m.recalcul)===zoneA(b))try{const c=(await import('./itineraire.mjs')).itineraire(m.recalcul,b);pts=c.pts||[];if(c.nage)pts=[...pts,c.nage.a]}catch{}dis({pts,but:b,nom:n,ailleurs:zoneA(m.recalcul)!==zoneA(b)})}}});
-  g.h=setInterval(()=>{if(direct?.collectibles?.some(c=>c.s===2&&Math.hypot(...c.p.map((v,i)=>v-b[i]))<120))guider({stop:1})},1000);// ramassé : le guide s'efface
-  dis({pts:[],but:b,nom:n});return{ok:1}}
-process.on('exit',()=>gd?.py.kill());
+regler({direct:()=>direct,python:PY});export{guider,lien,dit,toi};
 export function epingle({id,p,n,suppr}){const nom=String(n??'').replace(/[\p{C}<>]/gu,'').trim().slice(0,40);let r=id;
   if(suppr)epingles=epingles.filter(e=>e.id!==id);else if(id){const e=epingles.find(e=>e.id===id);if(!e)throw Error('point');if(nom)e.n=nom}
   else{if(!Array.isArray(p)||p.length!==3||!p.every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)||epingles.length>=60)throw Error('point');let k=1;while(epingles.some(e=>e.n==='Point '+k))k++;r=crypto.randomBytes(6).toString('hex');epingles.push({id:r,p:p.map(Math.round),n:nom||'Point '+k})}
@@ -78,4 +71,4 @@ export function etat(leger,legerS){if(!conn){if(sig!=='rien'){sig='rien';ver++}i
   const d=direct&&Date.now()-direct.t<4000?direct:null,sv=sauvegarde(),s=!d||!d.collectibles?.length?sv:null,e=d?{...(s?.collectibles?.length?{collectibles:s.collectibles}:{}),...d,...(d.collectibles?.length?{}:{collectibles:s?.collectibles||[]})}:s;
   if(!d&&vus.size)vus.clear();const n=JSON.stringify([conn.id,sv?.t,sv?.vu&&!d?sv.vu:0,e.collectibles?.map(c=>c.s),e.lieux?.length,e.cles?.length,marques.size,(d?.quetes||sv?.quetes)]);if(n!==sig){sig=n;ver++}
   const S=stock(d,sv),m=JSON.stringify(S);if(m!==sigS){sigS=m;verS++}
-  const j0=d?0:dernierJeu(),retard=!d&&sv?.t&&suitQ()&&j0>Math.max(sv.t,sv.vu||0)+600000?j0:0;const D0=choisie(),autre=!!(d&&d.coffres?.length&&sv?.coffres?.length&&!memeBase(d.coffres,sv.coffres));const b={joueurs:e.joueurs.map(({sac,omni,...j})=>j),source:e.source,epingles,reperes:d?.reperes||[],guide:gd&&{b:gd.b,nom:gd.nom},partie:{nom:D0?.nom,jour:D0?.jour},autre,t:e.t,...(d?{vu:0}:{vu:sv?.vu||0}),retard,ver,verS,info,...(legerS===verS?{}:{stock:S})};return leger===ver?b:{...b,collectibles:e.collectibles||[],lieux:e.lieux||[],cles:e.cles||[],boss:sv?.boss||{},quetes:d?.quetes||sv?.quetes||{},quand:quand||{},marques:[...marques]}}
+  const j0=d?0:dernierJeu(),retard=!d&&sv?.t&&suitQ()&&j0>Math.max(sv.t,sv.vu||0)+600000?j0:0;const D0=choisie(),autre=!!(d&&d.coffres?.length&&sv?.coffres?.length&&!memeBase(d.coffres,sv.coffres));const b={joueurs:e.joueurs.map(({sac,omni,...j})=>guidable(j.nom)?{...j,g:1}:j),source:e.source,epingles,reperes:d?.reperes||[],guides:guides(),partie:{nom:D0?.nom,jour:D0?.jour},autre,t:e.t,...(d?{vu:0}:{vu:sv?.vu||0}),retard,ver,verS,info,...(legerS===verS?{}:{stock:S})};return leger===ver?b:{...b,collectibles:e.collectibles||[],lieux:e.lieux||[],cles:e.cles||[],boss:sv?.boss||{},quetes:d?.quetes||sv?.quetes||{},quand:quand||{},marques:[...marques]}}

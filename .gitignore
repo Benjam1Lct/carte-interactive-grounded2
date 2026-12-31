@@ -23,4 +23,7 @@ carte/marques.json
 carte/epingles.json
 carte/journal.txt
 carte/guetteur.txt
+carte/joueur.txt
+carte/cle-maj.pem
+carte/carte.pub
 .claude/settings.local.json
