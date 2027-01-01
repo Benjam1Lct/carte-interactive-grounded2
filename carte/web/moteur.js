@@ -105,6 +105,8 @@ vec3 N=normalize(cross(dFdx(P),dFdy(P)));if(dot(N,oeil-P)<0.)N=-N;vec3 L=A.xyz-P
 if(B.w>-1.){float c=dot(-L,D);e*=B.w>0.?smoothstep(B.w,mix(B.w,1.,.35),c):max(c,0.);}vec3 E=B.rgb*e;float m=max(E.r,max(E.g,E.b));if(m<.002)discard;o=vec4(E/m*(1.-exp(-sqrt(m)*.25)),1.);}`;
 const inv4=m=>{const a=Array.from({length:4},(_,i)=>[...Array(8)].map((_,j)=>j<4?m[4*j+i]:j-4===i?1:0));for(let i=0;i<4;i++){let p=i;for(let k=i+1;k<4;k++)if(Math.abs(a[k][i])>Math.abs(a[p][i]))p=k;[a[i],a[p]]=[a[p],a[i]];const d=a[i][i];for(let j=0;j<8;j++)a[i][j]/=d;for(let k=0;k<4;k++)if(k!==i){const f=a[k][i];if(f)for(let j=0;j<8;j++)a[k][j]-=f*a[i][j]}}const r=new Float64Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)r[4*j+i]=a[i][j+4];return r};
 export async function creer(toile,base='donnees/',opt={}){
+  // dans le jeu, la carte passe aussi sous le panneau de gauche : dessinée sur une toile à part, plus large que celle où l'on clique, et centrée sur cette dernière
+  const zone=toile,LARGE=opt.plat&&/[?&]jeu\b/.test(location.search);let bord=0;if(LARGE){document.querySelector('canvas.fond')?.remove();toile=document.createElement('canvas');toile.className='fond';zone.before(toile)}
   // après une coupure de la puce graphique, le navigateur refuse parfois tout affichage jusqu'à 2 minutes : on redemande au lieu d'abandonner
   let pq='';toile.addEventListener('webglcontextcreationerror',e=>pq=e.statusMessage||'');const ouvreGL=()=>toile.getContext('webgl2',{antialias:false,powerPreference:'high-performance',alpha:false})||toile.getContext('webgl2',{antialias:false,alpha:false});
   let g=ouvreGL();if(!g&&opt.attend){window.jour?.('WebGL refusé : '+pq);for(let n=1;!g&&n<=100;n++){if(opt.attend(n)===false)break;await new Promise(r=>setTimeout(r,n<6?600:2500));if(!document.hidden)g=ouvreGL()}if(g)window.jour?.('WebGL revenu')}
@@ -156,7 +158,9 @@ precision mediump float;void main(){}`),pE=prog(VE,FE),pC=prog(VC,FC),pP=prog(VP
   let Sc=null; // vue de la scène en cours de calcul
   function vueDe(q,ov=1,jx=0,jy=0){const{c,d,a,e}=q,oeil=[c[0]+d*Math.cos(e)*Math.cos(a),c[1]+d*Math.cos(e)*Math.sin(a),c[2]+d*Math.sin(e)],az=no(sub(oeil,c)),ax=no(cr(az,[0,0,1])),ay=cr(az,ax).map(v=>-v),f=1/Math.tan(FOV)/ov,r=toile.width/toile.height,n=Math.max(8,d*.012),F=Math.max(9e4,d*9),A=(F+n)/(n-F),B=2*F*n/(n-F);
     const P=[f/r,0,0,0,0,f,0,0,jx,jy,A,-1,0,0,B,0],V=[ax[0],ay[0],az[0],0,ax[1],ay[1],az[1],0,ax[2],ay[2],az[2],0,-dot(ax,oeil),-dot(ay,oeil),-dot(az,oeil),1];return{vp:mul4(P,V),oeil,ax,ay,az,A,B,cam:{c:[...c],d,a,e},ov,pr:[f/r,f,jx,jy]}}
-  function matrices(){const v=vueDe(cam);({vp,oeil,ax,ay,az}=v)}
+  function matrices(){bord=LARGE?zone.offsetLeft:0;const v=vueDe(cam,1,-bord/Math.max(1,toile.clientWidth));({vp,oeil,ax,ay,az}=v)}
+  // la même vue, vue depuis la zone où l'on clique
+  const vpZone=()=>{if(!bord||!vp)return vp;const L=toile.clientWidth-bord,k=toile.clientWidth/L,t=bord/L,m=vp.slice();for(let i=0;i<4;i++)m[4*i]=vp[4*i]*k-vp[4*i+3]*t;return m};
   const plans=(m=vp)=>{const L=[];for(const[i,s]of[[0,1],[0,-1],[1,1],[1,-1]]){const p=[0,1,2,3].map(k=>m[4*k+3]*1.38+s*m[4*k+i]),l=Math.hypot(p[0],p[1],p[2]);L.push(...p.map(v=>v/l))}const l=Math.hypot(m[3],m[7],m[11]);L.push(m[3]/l,m[7]/l,m[11]/l,m[15]/l);return L};
   // --- liste visible
   // sur un appareil léger, c'est le PC qui trie ; s'il ne répond pas, la vue garde simplement sa dernière liste
@@ -264,7 +268,7 @@ precision mediump float;void main(){}`),pE=prog(VE,FE),pC=prog(VC,FC),pP=prog(VP
     if(vols.length){quota=Math.max(6,quota*.75);if(vols.length>1)return}else if(gen||duree<20)quota=Math.min(4000,quota*1.25); // s'adapte à ce que le jeu laisse libre
     const dt=Math.min(.05,(t-dernier)/1000);dernier=t;if(reg.pause){if(!tPlat)tPlat=t;if(avant&&t-tPlat>(LEGER?1500:20000)&&!actifs)vider3D();return}if(!reg.plat){taille();etaler()}else{chargerPlat();if(!tPlat)tPlat=t;if(avant&&t-tPlat>20000&&!actifs)vider3D()}let m=false;const k=1-Math.exp(-dt*11);for(const n of['d','a','e']){const x=cible[n]-cam[n];if(Math.abs(x)>(n==='d'?cam.d*.0005:.0004)){cam[n]+=x*k;m=true}else if(x){cam[n]=cible[n];m=true}}for(let i=0;i<3;i++){const x=cible.c[i]-cam.c[i];if(Math.abs(x)>cam.d*.0003){cam.c[i]+=x*k;m=true}else if(x){cam.c[i]=cible.c[i];m=true}}
     const sc=cam.c.join()+'|'+cam.d+'|'+cam.a+'|'+cam.e;if(sc!==sigC){sigC=sc;m=true}
-    if(reg.plat){if(m||!vp)matrices();if(m||aff||sale||toile.clientWidth!==lgr){sale=false;lgr=toile.clientWidth;presenterPlat();if(m){temps.push(dt);if(temps.length>120)temps.shift()}vols.push(g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0));g.flush()}return}
+    if(reg.plat){if(m||!vp)matrices();if(LARGE&&zone.offsetLeft!==bord){matrices();aff=true}if(m||aff||sale||toile.clientWidth!==lgr){sale=false;lgr=toile.clientWidth;presenterPlat();if(m){temps.push(dt);if(temps.length>120)temps.shift()}vols.push(g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0));g.flush()}return}
     let travail=false;if(m||sale||!vp){matrices();trier()}
     if(gen?.v.affine&&(m||sale||charge||poses.length)){gen=null;nAcc=0}
     const repos=avant.v&&memeVue(avant.v.cam,cam);
@@ -273,8 +277,8 @@ precision mediump float;void main(){}`),pE=prog(VE,FE),pC=prog(VC,FC),pP=prog(VP
     if(m||aff){travail=true;presenter();if(m){temps.push(dt);if(temps.length>120)temps.shift()}}
     if(travail){vols.push(g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0));g.flush()}};
   cam.c=[...cam.c];cible.c=[...cam.c];
-  const proj=p=>{if(!vp)return null;const h=[0,1,3].map(i=>vp[i]*p[0]+vp[4+i]*p[1]+vp[8+i]*p[2]+vp[12+i]);return h[2]>0?[(h[0]/h[2]+1)/2*toile.clientWidth,(1-h[1]/h[2])/2*toile.clientHeight,h[2]]:null};
+  const proj=p=>{if(!vp)return null;const h=[0,1,3].map(i=>vp[i]*p[0]+vp[4+i]*p[1]+vp[8+i]*p[2]+vp[12+i]);return h[2]>0?[(h[0]/h[2]+1)/2*toile.clientWidth-bord,(1-h[1]/h[2])/2*toile.clientHeight,h[2]]:null};
   requestAnimationFrame(lisse);
   const diag=()=>{const i=g.getExtension('WEBGL_debug_renderer_info');return[i?g.getParameter(i.UNMASKED_RENDERER_WEBGL):'?',X.clair?'décodage de secours (manque '+manque+')':'textures directes','images '+Object.keys(tP).join(),'erreur '+g.getError(),'toile '+toile.width+'x'+toile.height].join(', ')};
-  return{diag,cache,pretPour:()=>!gen&&!sale&&!charge&&!actifs&&!occupe&&!poses.length&&nAcc>0,perso,placer:f=>{places=f},cam,cible,reg,infos,W,lim,altitude,proj,pret,dessine:()=>{aff=true},regler:o=>{Object.assign(reg,o);if('pause'in o){tPlat=0;gen=null;nAcc=0}if('plat'in o){tPlat=0;gen=null;nAcc=0;if(!o.plat){partir();viderPlat()}}ombreSale=true;centreO=null;demande='';sale=true},abonner:f=>abonnes.push(f),axes:()=>({ax,ay,az}),mem:()=>mem,leger:LEGER,vider:()=>{if(avant&&LEGER){vider3D();demande='';sale=true}},fps:()=>temps,atlas,points,vp:()=>vp,etat:()=>({quota:quota|0,duree:duree|0,nAcc,vols:vols.length,ov:avant?.v?.ov}),mesure:()=>{const p=new Uint8Array(4);const t=performance.now();taille();matrices();gen=null;nAcc=0;lancer(false);while(!tranche(1e9));presenter();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return performance.now()-t},erreur:()=>g.getError()};
+  return{diag,cache,pretPour:()=>!gen&&!sale&&!charge&&!actifs&&!occupe&&!poses.length&&nAcc>0,perso,placer:f=>{places=f},cam,cible,reg,infos,W,lim,altitude,proj,pret,dessine:()=>{aff=true},regler:o=>{Object.assign(reg,o);if('pause'in o){tPlat=0;gen=null;nAcc=0}if('plat'in o){tPlat=0;gen=null;nAcc=0;if(!o.plat){partir();viderPlat()}}ombreSale=true;centreO=null;demande='';sale=true},abonner:f=>abonnes.push(f),axes:()=>({ax,ay,az}),mem:()=>mem,leger:LEGER,vider:()=>{if(avant&&LEGER){vider3D();demande='';sale=true}},fps:()=>temps,atlas,points,vp:vpZone,etat:()=>({quota:quota|0,duree:duree|0,nAcc,vols:vols.length,ov:avant?.v?.ov}),mesure:()=>{const p=new Uint8Array(4);const t=performance.now();taille();matrices();gen=null;nAcc=0;lancer(false);while(!tranche(1e9));presenter();g.readPixels(0,0,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return performance.now()-t},erreur:()=>g.getError()};
 }

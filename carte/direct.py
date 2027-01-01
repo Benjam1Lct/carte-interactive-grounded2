@@ -179,6 +179,45 @@ class Jeu:
             a, l = s.tab(o + sb['CustomName']); n = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
             L.append({'c': re.sub(r'_C$', '', s.nom(k + 0x18)), 'n': n, 'p': [round(x) for x in v] if v else None, 'o': c})
         return L
+    def champs(s, o):  # les champs d'un objet et leur place, d'après la description que le jeu en garde
+        k = c = s.ptr(o + CLASSE); M = s.__dict__.setdefault('descr', {})
+        if c in M: return M[c]
+        R = {}
+        while k:
+            f = s.ptr(k + 0x50); n = 0
+            while f and n < 1500:
+                b = s.lire(f + 0x44, 4)
+                if b: R.setdefault(s.nom(f + 0x20), struct.unpack('<i', b)[0])
+                f = s.ptr(f + 0x18); n += 1
+            k = s.ptr(k + SUPER)
+        if R: M[c] = R
+        return R
+    def tombes(s, w, d, n):  # sacs à dos laissés par les joueurs morts, parmi ce que le jeu montre à ce PC (autour de lui, ou partout s'il héberge la partie)
+        if time.time() - s.__dict__.get('tombeA', 0) < 2: return s.tombe
+        s.betes(()); qui = {}; L = []; C = s.__dict__.setdefault('sacsC', {})
+        if time.time() > s.__dict__.get('sacsV', 0): s.sacsV = time.time() + 20; s.sacsO = {}  # une place libérée par le jeu peut resservir : on revérifie de temps en temps
+        O = s.sacsO
+        if not getattr(s, 'acteurs', 0): return None
+        for i in range(min(n, 16)):
+            ps = s.ptr(d + 8 * i); g = s.lire(ps + P['SurvivalPlayerState']['PlayerGuid'], 16); a, l = s.tab(ps + P['PlayerState']['PlayerNamePrivate'])
+            if g and any(g) and 1 < l < 64: qui[g] = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace')
+        t, k = s.tab(w + P['World']['Levels']); vus = set()
+        for (v,) in struct.iter_unpack('<Q', s.lire(t, 8 * k) or b'') if 0 < k < 5000 else ():
+            a, m = s.tab(v + s.acteurs) if v else (0, 0); b = s.lire(a, 8 * m) if m else None
+            for (o,) in struct.iter_unpack('<Q', b[:len(b) & ~7] if b else b''):
+                if not o or o in vus: continue
+                if o not in O:
+                    c = s.ptr(o + CLASSE)
+                    if c not in C: C[c] = s.nom(c + 0x18).startswith('BP_Backpack')
+                    O[o] = C[c]
+                if not O[o] or not C.get(s.ptr(o + CLASSE)): continue
+                vus.add(o); Q = s.champs(o); p = s.absolu(s.ptr(o + P['Actor']['RootComponent']))
+                if not p or not any(p): continue
+                g = s.lire(o + Q['OwnerPlayerGuid'], 16) if 'OwnerPlayerGuid' in Q else None; nom = qui.get(g, '')
+                if not nom and 'OwnerName' in Q: a2, l = s.tab(o + Q['OwnerName']); nom = (s.lire(a2, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
+                inv = s.ptr(o + Q['InventoryComponent']) if 'InventoryComponent' in Q else 0
+                L.append({'p': [round(x) for x in p], 'n': nom, 'o': s.objets(inv) if inv else {}})
+        s.tombeA = time.time(); s.tombe = L; return L
     def sac(s, pw):  # sac et équipement d'un joueur
         S = P['SurvivalCharacter']; inv = s.ptr(pw + S['InventoryComponent'])
         if not inv or not s.est(inv, 'InventoryComponent'): return None
@@ -287,6 +326,8 @@ class Jeu:
             except Exception as x: e['alerte'] = str(x)
             try: e['reperes'] = s.reperes(gs, d, n)
             except Exception as x: e['alerter'] = str(x)
+            try: e['tombes'] = s.tombes(w, d, n)
+            except Exception as x: e['alertet'] = str(x)
             d, n = s.tab(gs + P['SurvivalGameState']['TrackedCollectibles']); b = s.lire(d, 48 * n) if 0 < n < 5000 else None
             if b: e['collectibles'] = [{'t': b[48*i], 's': b[48*i+1], 'p': struct.unpack_from('<3d', b, 48*i + 24)} for i in range(n)]
         return e

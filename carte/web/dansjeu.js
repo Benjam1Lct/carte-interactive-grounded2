@@ -1,4 +1,5 @@
 // Dans le menu du jeu : la boussole à part, et le vrai clavier pour les champs de texte
+import'./jauges.js';
 const $=s=>document.querySelector(s);
 // ---- boussole : le cadran entier tourne avec la carte, la pointe orange montre toujours le nord
 const lettre=(a,c,g)=>`<text x="50" y="21" transform="rotate(${a} 50 50)" text-anchor="middle" font-family="Gill Sans,Arial,sans-serif" font-weight="700" font-size="${g}" fill="${c}">${{0:'N',90:'E',180:'S',270:'O'}[a]}</text>`;
