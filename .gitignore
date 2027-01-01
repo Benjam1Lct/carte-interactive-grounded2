@@ -20,6 +20,9 @@ carte/config.json
 carte/version.json
 carte/suivi.json
 carte/sacs.json
+carte/contours.json
+carte/casses.json
+carte/tournees.json
 carte/marques.json
 carte/epingles.json
 carte/poses.json

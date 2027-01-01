@@ -163,7 +163,7 @@ def adoucir(L):  # arrondit les virages : 25 cm d'écart au plus, moins que la m
     return R
 class Chemin:
     def __init__(s, o):
-        s.id = o.get('id'); s.but = tuple(o['but']); s.ailleurs = o.get('ailleurs'); s.nom = str(o.get('nom', ''))[:60]; s.betes = set(o.get('betes') or []); s.coupe = bool(o.get('coupe')); s.etape = o.get('etape') and tuple(o['etape']); s.coul = o['coul'] & 0xFFFFFF if isinstance(o.get('coul'), int) else BLEU; s.vise = s.but; s.vif = False; B = [tuple(p) for p in o['pts']]; L = []; eau = {i for a, b in (o.get('nages') or [])[:50] for i in range(int(a) + 1, min(int(b), len(B)) + 1)}; s.E = []  # E : à la nage
+        s.lot = [(q, str(m or '')) for q, m in (o.get('lot') or [])[:150]]; s.id = o.get('id'); s.but = tuple(o['but']); s.ailleurs = o.get('ailleurs'); s.nom = str(o.get('nom', ''))[:60]; s.betes = set(o.get('betes') or []); s.coupe = bool(o.get('coupe')); s.etape = o.get('etape') and tuple(o['etape']); s.coul = o['coul'] & 0xFFFFFF if isinstance(o.get('coul'), int) else BLEU; s.vise = s.but; s.vif = False; B = [tuple(p) for p in o['pts']]; L = []; eau = {i for a, b in (o.get('nages') or [])[:50] for i in range(int(a) + 1, min(int(b), len(B)) + 1)}; s.E = []  # E : à la nage
         for i, b in enumerate(B):  # un point tous les 25 cm
             if i: a = B[i - 1]; l = math.dist(a, b); n = max(1, math.ceil(l / PAS)) if l > .1 else 0; L.extend(tuple(a[c] + (b[c] - a[c]) * k / n for c in range(3)) for k in range(1, n + 1))
             else: L.append(b)
@@ -303,7 +303,7 @@ def ruban(d, c, q, t, op, vue=None):  # la piste posée au sol : un trait plat c
         elif all(x[2] > PRES for x in A):
             for j in range(0, 12, 2): d.ligne([x[:2] for x in A[j:j + 2]], teinte(220 * f, NOIR), 11 * e); d.ligne([x[:2] for x in A[j:j + 2]], teinte(255 * f, 0xFFFFFF), 5.5 * e)
             x, y, _ = A[6]; X, Y, _ = q(c.but[0], c.but[1], c.but[2] + 60)
-            if abs(X - x) > 190 * e or not -60 * e < Y - y < 190 * e: d.texte('Laisse-toi tomber' if a[2] - b[2] > 150 else 'Saute', x, y - 36 * e, 21 * e, teinte(255 * f, 0xFFFFFF))  # sauf s'il cachait le nom de la destination
+            if abs(X - x) > 190 * e or not -60 * e < Y - y < 190 * e: d.texte('Sprinte et saute loin' if math.hypot(b[0] - a[0], b[1] - a[1]) > 365 else 'Laisse-toi tomber' if a[2] - b[2] > 150 else 'Saute le plus haut possible' if b[2] - a[2] > 232 else 'Saute', x, y - 36 * e, 21 * e, teinte(255 * f, 0xFFFFFF))  # sauf s'il cachait le nom de la destination
     for i, a, m in c.G:
         f = op * doux((3500 - S[i] + s0) / 900) * doux((S[i] - s0 + 500) / 200); x, y, z = q(a[0], a[1], a[2] + 130)
         if f > .05 and z > PRES and 0 < x < d.w and 0 < y < d.h: d.texte(m, x, y, 21 * e, teinte(255 * f, 0xFFFFFF))
@@ -353,17 +353,128 @@ def dessiner(d, c, v, corps, t, rep, vieux=None, op=1):
         if z > 60 and 0 < x < d.w and 0 < y < d.h: d.texte(f'Fin du chemin : c’est {abs(c.haut):.0f} m plus {"haut" if c.haut > 0 else "bas"}' if abs(c.haut) > 3 else 'Au plus près', x, y, 19 * d.h / 1200, teinte(255 * op, 0xFFFFFF))
     rep.dessine(d, c, v, corps, q, t, op)
 
+def noeud(j, k):  # un rocher ou une plante entamés deviennent un objet à part ; les morceaux tombés au sol et les souches, eux, ne comptent pas
+    N = []
+    while k and len(N) < 12: N.append(j.nom(k + 0x18) or ''); k = j.ptr(k + D.SUPER)
+    return 'HarvestNode' in N and not any('Stump' in n for n in N)
+class Presents:  # quels objets entourés sont encore là ? lu dans le jeu : un rocher cassé ou une plante coupée y garde sa place avec une taille nulle
+    def __init__(s): s.guet = None; s.L = []; s.lot = []; s.id = None; s.dits = set()
+    def ordre(s, c):  # la cible du guide, et les autres endroits du même objet quand on enchaîne
+        if c.id != s.id: s.id = c.id; s.dits = set()
+        A = {x.p: x for x in s.lot}; s.lot = [A.get(tuple(q)) or Objet({'p': q, 'm': m, 'v': ()}) for q, m in c.lot]
+    def patiente(s, j, t):  # entre deux relevés, on garde l'œil sur le but seul : dès qu'il change, relevé immédiat
+        f = time.perf_counter() + t; n = s.id
+        while time.perf_counter() < f and s.id == n:
+            g = s.guet
+            if g:
+                if g[0] == 'i': b = j.lire(g[1], 24); ok = b and sum(x * x for x in struct.unpack('<3d', b)) > .0025
+                else: a, m = j.tab(g[1]); b = j.lire(a, 8 * m) if 0 < m < 50000 else b''; ok = struct.pack('<Q', g[2]) in (b or b'')
+                if not ok: return
+            time.sleep(.05)
+    def suit(s):
+        j = None
+        while True:
+            L = s.L; lot, num = s.lot, s.id
+            if not L and not lot: time.sleep(.3); continue
+            try:
+                if not j: j = D.Jeu(); cl = {}; A = {}; F = {}; ta = 0; lus = 0
+                t = time.perf_counter()
+                if t - ta > 20: A.clear(); F.clear(); ta = t  # une place libérée par le jeu peut resservir
+                w = j.monde(); j.betes(()); o0 = getattr(j, 'acteurs', 0)
+                if not w or not o0: time.sleep(1); continue
+                la = []; feu = []; a, n = j.tab(w + P['World']['Levels'])
+                for (l,) in struct.iter_unpack('<Q', j.lire(a, 8 * n) or b'') if 0 < n < 5000 else ():
+                    b1, m = j.tab(l + o0) if l else (0, 0); b = j.lire(b1, 8 * m) if m else None
+                    for (o,) in struct.iter_unpack('<Q', b[:len(b) & ~7] if b else b''):
+                        if not o: continue
+                        if o not in A:
+                            k = j.ptr(o + D.CLASSE)
+                            if k not in cl: cl[k] = 2 if j.nom(k + 0x18) == 'InstancedFoliageActor' else 0 if j.est(o, 'Character') else 3 if noeud(j, k) else 1
+                            A[o] = (cl[k], j.place(o) if cl[k] & 1 else None); lus += 1
+                            if lus % 40 == 0: time.sleep(.001)
+                        g, p = A[o]
+                        if g == 2: feu.append(o)
+                        elif p: la.append((*p, g == 3, l + o0, o))
+                L = [*L, *lot]; veut = {x.m for x in L if x.m}; I = {}; sortes = set(); S = P['SceneComponent']['RelativeLocation']
+                for o in feu:
+                    if o not in F:
+                        r = j.ptr(o + P['Actor']['RootComponent']); R = struct.unpack('<3d', j.lire(r + S, 24)) if r else (0, 0, 0); a, n = j.tab(r + j.champs(r)['AttachChildren']) if r else (0, 0); F[o] = K = []
+                        for (c,) in struct.iter_unpack('<Q', j.lire(a, 8 * n) or b'') if n else ():
+                            Q = j.champs(c)
+                            if 'StaticMesh' in Q and 'PerInstanceSMData' in Q: q = struct.unpack('<3d', j.lire(c + S, 24)); K.append((c + Q['PerInstanceSMData'], j.nom(j.ptr(c + Q['StaticMesh']) + 0x18), [x + y for x, y in zip(R, q)]))
+                        time.sleep(.001)
+                    for c, m, q in F[o]:
+                        if m not in veut: continue
+                        sortes.add(m); a, n = j.tab(c); b = j.lire(a, 128 * n) if n else b''
+                        for i in range(len(b or b'') // 128):
+                            x = struct.unpack_from('<16d', b, 128 * i); I.setdefault((m, round((x[12] + q[0]) / 100), round((x[13] + q[1]) / 100)), []).append((x[14] + q[2], x[0] * x[0] + x[1] * x[1] + x[2] * x[2] > .0025, a + 128 * i))
+                guet = None; ici_t = time.perf_counter()
+                for x in L:
+                    X, Y, Z = x.p; u, v = round(X / 100), round(Y / 100); Q = [(e, r) for a in (-1, 0, 1) for b in (-1, 0, 1) for z, e, r in I.get((x.m, u + a, v + b), ()) if abs(z - Z) < 60]; E = [q[0] for q in Q]
+                    C1 = next((p for p in la if abs(p[0] - X) < 60 and abs(p[1] - Y) < 60 and abs(p[2] - Z) < 60 and (p[3] or not E)), None); ici = C1 is not None
+                    if lot and x is lot[0]: guet = next((('i', r) for e, r in Q if e), None) or C1 and ('a', C1[4], C1[5])
+                    ok = any(E) or ici or not E and x.m not in sortes and not x.vu  # inconnu du jeu : on l'entoure, sauf s'il vient de disparaître
+                    x.vu = x.vu or any(E) or ici; x.ok = ok; x.ta = ici_t if ok or not x.fin else x.ta; x.fin = 0 if ok or not (E or x.vu) else x.fin + 1  # disparu deux fois de suite, à un tiers de seconde au moins : c'est sûr
+                if num == s.id:
+                    N = [x.p for x in lot if x.fin > 1 and ici_t - x.ta > .33 and x.p not in s.dits][:25]
+                    if N: s.dits.update(N); dire({'pris': N})
+                    N = [x.p for x in lot if x.ok and x.vu and (x.p, 1) not in s.dits][:25]
+                    if N: s.dits.update((q, 1) for q in N); dire({'debout': N})
+                s.guet = guet if lot is s.lot else None
+                if lot and lot[0].fin and lot[0].p not in s.dits: time.sleep(.12)
+                else: s.patiente(j, .7)
+            except Exception as e:
+                if '-v' in sys.argv: dire({'souci': 'contours ' + repr(e)[:160]})
+                j = None; time.sleep(2)
+class Objet:
+    def __init__(s, o): s.p = tuple(o['p']); s.m = o.get('m') or ''; v = o['v']; s.v = [tuple(v[i:i + 3]) for i in range(0, len(v) - 2, 3)]; s.ok = None; s.vu = False; s.f = 0.0; s.fin = 0; s.ta = 0
+def entourer(o, avant):  # garde ce qu'on sait déjà de ceux qui étaient là
+    A = {x.p: x for x in avant}; return [A.get(tuple(x['p'])) or Objet(x) for x in o['xray'][:40]]
+def enveloppe(L):  # silhouette : le tour des points vus à l'écran
+    L = sorted(set(L))
+    if len(L) < 3: return L
+    R = []
+    for S in (L, L[::-1]):
+        H = []
+        for p in S:
+            while len(H) > 1 and (H[-1][0] - H[-2][0]) * (p[1] - H[-2][1]) <= (H[-1][1] - H[-2][1]) * (p[0] - H[-2][0]): H.pop()
+            H.append(p)
+        R += H[:-1]
+    return R
+VUE = 8000.0
+def contours(d, L, v, p, t, dt, op, coul):  # le tour des objets cochés sur la carte, visible à travers le décor
+    q = projeter(v, d.w, d.h); e = d.h / 1200; bat = .9 + .1 * math.sin(t * 3)
+    O = sorted(L, key=lambda x: -math.dist(p, x.p)); n = len(O)
+    for i, x in enumerate(O):
+        m = math.dist(p, x.p); pres = n - i <= 4; x.f += ((1 if x.ok else 0) - x.f) * (1 - math.exp(-dt * 8)); f = op * x.f * doux((VUE - m) / 1200) * bat
+        if f < .04: continue
+        a = q(*x.p)
+        if a[2] < -600 or a[2] > 900 and not (-300 < a[0] < d.w + 300 and -300 < a[1] < d.h + 300): continue
+        H = enveloppe([(round(a[0], 1), round(a[1], 1)) for a in (q(*k) for k in x.v) if a[2] > PRES])
+        if len(H) < 3: continue
+        X = [k[0] for k in H]; Y = [k[1] for k in H]; x0, x1, y0, y1 = min(X), max(X), min(Y), max(Y)
+        if x1 < 0 or y1 < 0 or x0 > d.w or y0 > d.h or x1 - x0 > 3 * d.w: continue
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; g = max(x1 - x0, y1 - y0) / 2; l = e * max(.55, min(1, g / (45 * e)))
+        if g < 7 * e: H = [(cx + 7 * e * math.cos(k * math.pi / 4), cy + 7 * e * math.sin(k * math.pi / 4)) for k in range(8)]  # très loin : un petit rond qu'on voit encore
+        else: H = [(a + (a - cx) / r * 4 * l, b + (b - cy) / r * 4 * l) for a, b in H for r in (math.hypot(a - cx, b - cy) or 1,)]
+        H = H + H[:2]
+        if pres:
+            if g < 260 * e: d.lisse(False); d.plein(H, teinte(30 * f, coul)); d.lisse(True)
+            d.ligne(H, teinte(85 * f, coul), 16 * l)  # le halo, pour les plus proches seulement
+        if pres: d.ligne(H, teinte(170 * f, NOIR), 7 * l)
+        d.ligne(H, teinte(255 * f, coul), 3.6 * l)
 NUM = [None]  # le guide en cours : la carte ignore ce qui concerne le précédent
 def dire(o):
     try: print(json.dumps({**o, 'id': NUM[0]}), flush=True)
     except Exception: os._exit(0)
-def guide(d, c, v, p, t, B, cam, rep, vieux, fo, sj, tr, arrive, sortie):  # une image du chemin suivi
+def guide(d, c, v, p, t, B, PR, cam, rep, vieux, fo, sj, tr, arrive, sortie):  # une image du chemin suivi
     B.moi = p; q = B.a(cam.tv) if c.betes else None
     if q: c.but = q; c.vif = True
     elif c.vif: c.vif = False; c.but = c.vise
     c.avance(p, t); m = math.dist(p, c.but)
     if m < 350 and not c.etape and (c.vif or not c.betes): arrive = True
     if B.absent and not arrive: B.absent = False; B.vide = -5; dire({'absent': [round(x) for x in p]})
+    if arrive and m > 1800 and len(c.lot) > 1 and any(x.p == tuple(c.lot[0][0]) and x.vu and x.ok for x in PR.lot): arrive = False  # il s'éloigne mais l'objet est toujours là : on continue à l'y guider
     if B.prise or arrive and m > 1800: 
         if not sortie: dire({'fini': 1}); sortie = t
     bouge = c.vif and m > 500 and math.dist(c.but, c.vise) > 300
@@ -384,24 +495,27 @@ def main():
     recu = []; fin = [False]
     def ecoute():
         for l in sys.stdin:
-            try: o = json.loads(l); recu.append(o if 'poses' in o or 'stop' in o else Chemin(o))
+            try: o = json.loads(l); recu.append(o if 'poses' in o or 'stop' in o or 'xray' in o else Chemin(o))
             except Exception as e: dire({'souci': repr(e)[:200]})
         fin[0] = True
     threading.Thread(target=ecoute, daemon=True).start()
     j = V(); GP.GdiplusStartup(C.byref(j), C.byref(GSI(1, None, 0, 0)), None)
     C.WinDLL('winmm').timeBeginPeriod(1); cam = Camera(); threading.Thread(target=cam.suit, daemon=True).start(); B = Bete(); threading.Thread(target=B.suit, daemon=True).start(); h = U.CreateWindowExW(0x080800A8, 'Static', 'Guide Grounded', 0x80000000, 0, 0, 10, 10, None, None, None, None)  # calque, transparente aux clics, toujours devant, sans activation, hors barre des tâches
-    sys.setswitchinterval(.001); rep = Repere(); vieux = None; t0 = None; sortie = depart = None; sj = 0; poses = []
+    sys.setswitchinterval(.001); rep = Repere(); vieux = None; t0 = None; sortie = depart = None; sj = 0; poses = []; xs = []; xc = BLEU; tx = 0; PR = Presents(); threading.Thread(target=PR.suit, daemon=True).start()
     d = None; vu = False; c = None; tr = 0; arrive = False; der = 0; msg = MSG(); durees = []; bilan = time.perf_counter(); jeu = None; tj = 0
     while True:
         if fin[0]:  # on s'efface en douceur
             depart = depart or time.perf_counter()
             if not vu or time.perf_counter() - depart > .45: break
-        if sortie and (not vu or time.perf_counter() - sortie > .45): c = vieux = sortie = None; B.noms = B.pos = None; B.o = 0
+        if sortie and (not vu or time.perf_counter() - sortie > .45): c = vieux = sortie = None; PR.lot = []; B.noms = B.pos = None; B.o = 0
         while U.PeekMessageW(C.byref(msg), None, 0, 0, 1): U.DispatchMessageW(C.byref(msg))
         while recu:
             n = recu.pop(0)
             if isinstance(n, dict):
-                if 'poses' in n:
+                if 'xray' in n:
+                    try: xs = PR.L = entourer(n, xs); xc = n['coul'] & 0xFFFFFF if isinstance(n.get('coul'), int) else BLEU
+                    except Exception as e: dire({'souci': repr(e)[:200]})
+                elif 'poses' in n:
                     try: poses = poser(n, poses)
                     except Exception as e: dire({'souci': repr(e)[:200]})
                 elif c and not sortie: sortie = time.perf_counter()
@@ -410,9 +524,9 @@ def main():
             if c and c.id != n.id:  # nouveau but : on repart de zéro, sans fermer la fenêtre
                 rep = Repere(); arrive = False; sj = tr = 0; B.noms = B.lieu = B.pos = None; B.o = B.vide = 0; B.absent = B.prise = False; B.H.clear()
             elif c and c.nom != n.nom: rep = Repere()
-            c = n; NUM[0] = c.id; B.ordre(c)
+            c = n; NUM[0] = c.id; B.ordre(c); PR.ordre(c)
         t = time.perf_counter(); f = U.GetForegroundWindow(); pid = W.DWORD(); U.GetWindowThreadProcessId(f, C.byref(pid)); k = CI(); k.cb = C.sizeof(k); U.GetCursorInfo(C.byref(k))
-        cam.actif = bool((poses or c and not c.ailleurs) and pid.value == cam.pid and not k.flags & 1); v = cam.affichee() if cam.actif else None  # caché dans les menus et hors du jeu
+        cam.actif = bool((poses or xs or c and not c.ailleurs) and pid.value == cam.pid and not k.flags & 1); v = cam.affichee() if cam.actif else None  # caché dans les menus et hors du jeu
         if not v:
             if vu: U.ShowWindow(h, 0); vu = False
             if t - tj > 3:
@@ -425,11 +539,13 @@ def main():
             if d: d.ferme()
             d = Dessin(w, H)
         p = cam.corps() or v[:3]; t0 = t0 or t; fo = doux((t - t0) / .25) * (1 - doux((t - depart) / .4) if depart else 1); d.vide()
+        if xs: contours(d, xs, v, p, t, min(.1, t - tx), fo, xc)
+        tx = t
         if poses:
             Q = projeter(v, w, H)
             for x in sorted(poses, key=lambda x: -math.dist(p, x.but)):  # le plus proche par-dessus
                 if (x.but[0] > 125000) == (p[0] > 125000) and not (c and not sortie and math.dist(x.but, c.vise) < 1): x.rep.dessine(d, x, v, p, Q, t, fo, False)
-        if c and not c.ailleurs: vieux, sj, tr, arrive, sortie = guide(d, c, v, p, t, B, cam, rep, vieux, fo, sj, tr, arrive, sortie)
+        if c and not c.ailleurs: vieux, sj, tr, arrive, sortie = guide(d, c, v, p, t, B, PR, cam, rep, vieux, fo, sj, tr, arrive, sortie)
         GP.GdipFlush(d.g, 1); G.GdiFlush(); sa = d.sale() if vu else W.RECT(0, 0, w, H); X = [o, SZ(w, H), W.POINT(0, 0), BF(0, 0, 255, 1), sa]
         if sa.right > sa.left and sa.bottom > sa.top: a = [C.cast(C.byref(x), V) for x in X]; U.UpdateLayeredWindowIndirect(h, C.byref(ULI(C.sizeof(ULI), None, a[0], a[1], d.dc, a[2], 0, a[3], 2, a[4])))
         if not vu: U.SetWindowPos(h, V(-1), 0, 0, 0, 0, 0x53); vu = True

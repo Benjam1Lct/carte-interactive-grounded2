@@ -164,7 +164,7 @@ Lance `Désinstaller.cmd`, puis supprime le dossier.
 
 - Les fichiers du jeu, les sauvegardes et la mémoire du jeu sont **seulement lus**.
 - Rien n'est envoyé sur Internet. Si tu l'acceptes, les appareils de ton réseau peuvent ouvrir la carte.
-- La carte n'utilise jamais la souris ni le clavier du jeu (sauf les lettres que tu tapes dans un champ de la carte affichée dans le jeu, qui vont au champ) : le guide et les épingles sont seulement affichés par-dessus.
+- La carte n'envoie jamais de clic ni de touche au jeu. Quand elle est affichée dans le jeu, les clics faits dessus et les lettres tapées dans un de ses champs restent pour elle : le guide et les épingles sont seulement affichés par-dessus.
 - Ferme la carte avant de lancer un autre jeu protégé par un anti-triche.
 
 <details>

@@ -322,6 +322,10 @@ class Jeu:
             js.append(j)
         e = {'joueurs': js, 'collectibles': [], 'moi': s.moi()}
         if s.est(gs, 'SurvivalGameState'):
+            try:  # heures passées dans la partie, pour savoir quand les rochers repoussent
+                c = s.ptr(gs + s.champs(gs)['CalendarComponent']); F = s.champs(c); h = struct.unpack('<d', s.lire(c + F['CurrentTime'], 8))[0] / 3600
+                if 0 < h < 1e7: e['h'] = round(h, 2)
+            except Exception: pass
             try: e.update(s.progres(gs, d, n))
             except Exception as x: e['alerte'] = str(x)
             try: e['reperes'] = s.reperes(gs, d, n)

@@ -1,6 +1,9 @@
 // Où un personnage peut vraiment se tenir et passer : le décor et le relief sont découpés en colonnes de 40 cm, avec pour chacune ses sols et la place libre au-dessus.
 // D'une case à l'autre, seulement ce que le personnage sait faire : marcher, sauter (2,3 m de haut au plus), glisser ou se laisser tomber de quelques mètres.
-export const PAS=40,TC=64,DEBOUT=150,MARCHE=70,SAUT=230,LOIN=9,CHUTE=1000;const COTE=PAS*TC,RAIDE=.5,FERME=.64,CASE2=PAS*PAS;// au-delà de 60° le personnage glisse (réglage du jeu) ; pour se recevoir d'un saut, 50° au plus
+export const PAS=40,TC=64,DEBOUT=150,MARCHE=70,SAUT=230,LOIN=9,CHUTE=1000;
+// grands sauts, seulement quand les petits ne suffisent pas : saut maintenu 2,83 m de haut (vitesse 800 tenue 0,15 s, gravité 1960) et sprint à 6 m/s, lus dans le jeu ; 15 % de marge sur la longueur
+const HAUT2=262,LOIN2=Array.from({length:17},(_,d)=>{const l=d*40/.85/600-.558;return l<=0?HAUT2:Math.min(HAUT2,Math.floor(283-980*l*l))});
+const COTE=PAS*TC,RAIDE=.5,FERME=.64,CASE2=PAS*PAS;// au-delà de 60° le personnage glisse (réglage du jeu) ; pour se recevoir d'un saut, 50° au plus
 // découpe d'un polygone par une droite x=c ou y=c ; rend la part d'un côté
 const P1=new Float64Array(64),P2=new Float64Array(64),P3=new Float64Array(64);
 function coupe(A,n,B,axe,c,s){let m=0;for(let i=0;i<n;i++){const a=3*i,b=3*((i+1)%n),da=s*(A[a+axe]-c),db=s*(A[b+axe]-c);if(da>=0){B[m++]=A[a];B[m++]=A[a+1];B[m++]=A[a+2]}if(da>=0!==db>=0){const t=da/(da-db);B[m++]=A[a]+(A[b]-A[a])*t;B[m++]=A[a+1]+(A[b+1]-A[a+1])*t;B[m++]=A[a+2]+(A[b+2]-A[a+2])*t}}return m/3}
@@ -17,7 +20,7 @@ export class Marche{
   tuile(tx,ty){const k=(tx+5000)*10000+ty+5000;let t=this.tuiles.get(k);if(t)return t;const M=this.M,X=tx*COTE,Y=ty*COTE,E=M.E,N=19;this.n=0;
     // modèles : ceux dont la boîte touche la tuile
     const vu=new Set();for(let x=Math.floor(X/2000);x<=Math.floor((X+COTE)/2000);x++)for(let y=Math.floor(Y/2000);y<=Math.floor((Y+COTE)/2000);y++){const c=(x+500)*1000+y+500;for(let q=M.deb[c];q<M.deb[c+1];q++)vu.add(M.liste[q])}
-    for(const i of vu){if(i>=M.voile1&&M.voile.has(i))continue;const o=N*i;if(E[o+13]>X+COTE||E[o+16]<X||E[o+14]>Y+COTE||E[o+17]<Y)continue;if(E[o+15]>this.zM||E[o+18]<this.zm)continue;this.modele(M.modele(E[o]),E.subarray(o+1,o+13),X,Y)}
+    for(const i of vu){if(i>=M.voile1&&M.voile.has(i)||M.perce&&M.mous.has(i))continue;const o=N*i;if(E[o+13]>X+COTE||E[o+16]<X||E[o+14]>Y+COTE||E[o+17]<Y)continue;if(E[o+15]>this.zM||E[o+18]<this.zm)continue;this.modele(M.modele(E[o]),E.subarray(o+1,o+13),X,Y)}
     // relief
     const h=new Float64Array((TC+1)*(TC+1));for(let x=0;x<=TC;x++)for(let y=0;y<=TC;y++){const z=M.alt(X+x*PAS,Y+y*PAS);h[x*(TC+1)+y]=z===null?NaN:z}
     for(let x=0;x<TC;x++)for(let y=0;y<TC;y++){const a=h[x*(TC+1)+y],b=h[(x+1)*(TC+1)+y],c=h[x*(TC+1)+y+1],d=h[(x+1)*(TC+1)+y+1];if(a!==a||b!==b||c!==c||d!==d)continue;const gx=(b+d-a-c)/2/PAS,gy=(c+d-a-b)/2/PAS;this.plus(x*TC+y,Math.min(a,b,c,d)-20,(a+b+c+d)/4,(pt=>pt>=FERME?2:pt>=RAIDE?1:0)(1/Math.sqrt(1+gx*gx+gy*gy)),CASE2)}
@@ -38,7 +41,7 @@ export class Marche{
   // du but vers le sol connu : chaque pas est vérifié dans le sens où le joueur le fera.
   // arrivee(t, i) dit si une case appartient au grand réseau ; rend la suite de points du réseau au but, ou null
   cherche(but,vu,arrivee,vers,opt={}){const G=opt.noeuds||1.5e6,T0=Date.now(),lim=opt.ms||30000,tas=[],K=[];let n=0;const push=(f,id)=>{let i=K.length;K.push(id);tas.push(f);while(i){const p=(i-1)>>1;if(tas[p]<=f)break;tas[i]=tas[p];K[i]=K[p];i=p}tas[i]=f;K[i]=id},pop=()=>{const r=K[0],f=tas.pop(),e=K.pop();if(K.length){let i=0;for(;;){let c=2*i+1;if(c>=K.length)break;if(c+1<K.length&&tas[c+1]<tas[c])c++;if(tas[c]>=f)break;tas[i]=tas[c];K[i]=K[c];i=c}tas[i]=f;K[i]=e}return r};
-    const S=[],etat=t=>S[t.k]??={g:new Float32Array(t.sol.length).fill(1e18),de:new Float64Array(t.sol.length).fill(-1),m:new Uint8Array(t.sol.length),x:new Uint8Array(t.sol.length)},H=(x,y,z)=>vers?1.3*Math.hypot((x+.5)*PAS-vers[0],(y+.5)*PAS-vers[1],z-vers[2]):0;
+    const fort=!!this.opt.fort,SA=fort?HAUT2:SAUT,LO=fort?14:LOIN;const S=[],etat=t=>S[t.k]??={g:new Float32Array(t.sol.length).fill(1e18),de:new Float64Array(t.sol.length).fill(-1),m:new Uint8Array(t.sol.length),x:new Uint8Array(t.sol.length)},H=(x,y,z)=>vers?1.3*Math.hypot((x+.5)*PAS-vers[0],(y+.5)*PAS-vers[1],z-vers[2]):0;
     const cel=new Int32Array(2),met=(t,i,x,y,g,de,m)=>{const e=etat(t);if(e.x[i]||g>=e.g[i]-.5)return;e.g[i]=g;e.de[i]=de;e.m[i]=m;push(g+H(x,y,t.sol[i]),t.k*262144+i)};
     const colo=(x,y)=>{const t=this.tuile(Math.floor(x/TC),Math.floor(y/TC));cel[0]=((x%TC+TC)%TC)*TC+(y%TC+TC)%TC;return t};
     // départ : là où l'on tient debout à portée de main de l'objet, sans mur entre les deux
@@ -49,11 +52,11 @@ export class Marche{
       let a=0,b=TC*TC;while(b-a>1){const m=(a+b)>>1;if(t.deb[m]<=i)a=m;else b=m}const x=t.tx*TC+(a/TC|0),y=t.ty*TC+a%TC,z=t.sol[i],pl=t.plaf[i],g=e.g[i];
       if(arrivee(t,i)){fin=id;break}const ferme=t.dur[i]===2,h=H(x,y,z);if(!prox||h<prox.h)prox={h,id};
       for(let q=0;q<8;q++){const dx=D8[2*q],dy=D8[2*q+1],l=q<4?1:1.414;let bord=true;
-        {const u=colo(x+dx,y+dy),c=cel[0];for(let j=u.deb[c];j<u.deb[c+1];j++){if(!u.dur[j])continue;const w=u.sol[j],dz=z-w,ht=Math.max(z,w);if(dz>SAUT||dz<-CHUTE||pl<ht+DEBOUT||u.plaf[j]<ht+DEBOUT)continue;// on vient de w, on arrive en z
+        {const u=colo(x+dx,y+dy),c=cel[0];for(let j=u.deb[c];j<u.deb[c+1];j++){if(!u.dur[j])continue;const w=u.sol[j],dz=z-w,ht=Math.max(z,w);if(dz>SA||dz<-CHUTE||pl<ht+DEBOUT||u.plaf[j]<ht+DEBOUT)continue;// on vient de w, on arrive en z
             if(q>3&&!this.coin(x,y,dx,dy,ht,colo,cel))continue;
             if(Math.abs(dz)<=MARCHE){bord=false;met(u,j,x+dx,y+dy,g+PAS*l*(1+Math.abs(dz)/80),id,0)}else if(!ferme)continue;else if(dz>0)met(u,j,x+dx,y+dy,g+PAS*l+350+dz*2,id,1);else met(u,j,x+dx,y+dy,g+PAS*l+150-dz*1.2+Math.max(0,-dz-400)*4,id,2)}}
         if(!bord||!ferme)continue;// le sol s'arrête de ce côté : peut-on y arriver d'un saut ?
-        let bas=true;for(let k=2;k*l<=LOIN;k++){const u=colo(x+dx*k,y+dy*k),c=cel[0],D=k*l,monte=D<=3?SAUT:D<=5?170:D<=7?110:50;
+        let bas=true;for(let k=2;k*l<=LO;k++){const u=colo(x+dx*k,y+dy*k),c=cel[0],D=k*l,monte=fort?LOIN2[Math.ceil(D)]:D<=3?SAUT:D<=5?170:D<=7?110:50;
           // chaque colonne survolée doit laisser passer le corps, un peu au-dessus de l'arrivée ; parti de plus haut, au-dessus du départ (on enjambe un rebord et on tombe derrière)
           if(bas){const v=colo(x+dx*(k-1),y+dy*(k-1)),cv=cel[0];bas=this.espace(v,cv,z+40)>=0}if(!bas&&pl<z+DEBOUT+80)break;
           for(let j=u.deb[c];j<u.deb[c+1];j++){if(!u.dur[j])continue;const w=u.sol[j],dz=z-w;if(dz>monte||dz<-CHUTE||!bas&&w<=z+1)continue;const m=Math.max(z,w)+40;if(pl<m+DEBOUT||u.plaf[j]<m+DEBOUT)continue;
