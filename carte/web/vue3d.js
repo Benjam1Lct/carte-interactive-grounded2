@@ -9,6 +9,8 @@ let arrets=0;{const a=boiteN.lire('v3arrets');if(a&&Date.now()-a.t<864e5)arrets=
 const compter=()=>{arrets++;boiteN.ecrire('v3arrets',{n:arrets,t:Date.now()});boiteN.ecrire('v3ouverte',null);window.jour?.('vue 3D arrêtée brutalement, '+arrets+' fois')};
 if(TACTILE&&boiteN.lire('v3ouverte'))compter();
 import{creer}from'./moteur.js';
+// créatures logées dans une cavité : à la distance habituelle la caméra serait derrière la paroi (distance = taille × ce nombre)
+const PRES={BP_ToeBiter_Leviathan_Eggs:1.18};
 const NORD=0,dodo=t=>new Promise(r=>setTimeout(r,t));
 export function vue3D(base,{atlas,reglages}){
   const boite=document.createElement('div');boite.className='v3';boite.innerHTML=`<canvas aria-label="L’objet en 3D dans son décor"></canvas><p></p><button class="gr tr" title="Voir à travers le décor" aria-label="Voir à travers le décor" aria-pressed="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg></button><button class="gr ag" title="Agrandir" aria-label="Agrandir la vue 3D">⤢</button><small>Glisse pour tourner, ${matchMedia('(pointer:coarse)').matches?'pince':'molette'} pour zoomer</small>`;
@@ -24,7 +26,7 @@ export function vue3D(base,{atlas,reglages}){
   async function montrer(k,o){if(k===cle||morte)return;ouverte=[k,o];if((TACTILE&&arrets>1||SANS)&&!force){attente('');boite.classList.remove('prete');bouton.hidden=false;return}bouton.hidden=true;cle=k;temoin(true);const n=++tour;attente(C?'Chargement de la vue 3D…':'Préparation de la vue 3D, plus long la première fois…');
     try{await demarrer()}catch{if(n===tour)attente('La vue 3D ne peut pas s’afficher.');return}const cr=o.creature&&(await creatures())[o.creature];await C.perso.pret;if(n!==tour)return;
     const p=[...o.p],{cam,cible}=C;let q=[p[0],p[1],p[2]+40],T=null,d=o.d;
-    C.perso.oublie('bete');bete=null;if(cr){const h=C.altitude(p[0],p[1]);if(h!==null&&Math.abs(h-p[2])<250)p[2]=h;bete=p;C.placer(()=>bete);C.perso.maj('bete',p,[{n:cr.n,m:cr.m}]);T=cr.t;const g=Math.max(...T);q=[p[0],p[1],p[2]+T[2]*.45];d=Math.max(330,g*1.75)}
+    C.perso.oublie('bete');bete=null;if(cr){const h=C.altitude(p[0],p[1]);if(h!==null&&Math.abs(h-p[2])<250)p[2]=h;bete=p;C.placer(()=>bete);C.perso.maj('bete',p,[{n:cr.n,m:cr.m}]);T=cr.t;const g=Math.max(...T);q=[p[0],p[1],p[2]+T[2]*.45];d=Math.max(330,g*(PRES[o.creature.split('/').pop()]||1.75))}
     const vue=coupe=>C.regler({pause:false,vue:o.vue==='sous'?'sous':'surface',surface:o.vue!=='sous',eau:o.vue!=='eau',coupe,perce:null});
     C.points(new Float32Array([p[0],p[1],p[2]+(T?T[2]*1.1:0),o.ico,0,30,o.fond]),1);let mieux=[2,NORD,.7,o.coupe,d];vue(o.coupe);const t0=performance.now();
     const poser=(a,e,h,d)=>{for(const x of[cam,cible])Object.assign(x,{c:[...q],d,a,e});C.dessine()};
