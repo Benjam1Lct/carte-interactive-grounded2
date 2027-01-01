@@ -1,20 +1,24 @@
-<img src="docs/images/banniere.svg" width="100%" alt="Quatre joueurs minuscules suivent un chemin bleu dans l’herbe, vers un repère">
+<img src="docs/images/banniere.webp" width="100%" alt="Carte Grounded 2 : trouve tout dans le parc, puis suis le chemin jusque dans ton jeu">
 
 **La carte interactive de Grounded 2, en français, qui tourne sur ton PC.** Objets, lieux, souterrains, Abysses, quêtes et recettes : tu cherches, tu cliques, et un chemin se dessine par-dessus ton jeu jusqu'à l'endroit voulu.
 
 [Installer](#installer) &nbsp;•&nbsp; [La carte](#la-carte) &nbsp;•&nbsp; [Le guide en jeu](#le-guide-en-jeu) &nbsp;•&nbsp; [L'établi](#létabli) &nbsp;•&nbsp; [À plusieurs](#à-plusieurs) &nbsp;•&nbsp; [Ce qu'elle ne fait pas](#ce-que-fait-la-carte-et-ne-fait-pas)
 
-> Projet de fan, non affilié à Obsidian ni à Xbox. Aucune image ni donnée du jeu n'est fournie ici : la carte est fabriquée sur ton PC, à partir de ton propre exemplaire. Ne partage pas les fichiers fabriqués. Les illustrations de cette page sont des dessins originaux, pas des captures.
+> Projet de fan, non affilié à Obsidian ni à Xbox. Aucun fichier du jeu n'est fourni ici : la carte est fabriquée sur ton PC, à partir de ton propre exemplaire. Ne partage pas les fichiers fabriqués. Les captures de cette page montrent l'outil en marche ; le jeu qu'on y voit appartient à ses auteurs.
 
 ## La carte
 
-<img src="docs/images/carte.svg" width="100%" alt="Vue du dessus : une mare, des tunnels, des repères de couleur et quatre joueurs">
+<img src="docs/images/carte.webp" width="100%" alt="La carte du parc avec ses calques, ses molaires, ses lieux et ses stations">
 
 - **Tous les joueurs en direct**, chacun avec la couleur de son personnage, que tu héberges la partie ou que tu la rejoignes.
 - **Ce que vous avez déjà trouvé est coché** : lieux découverts, molaires, recettes, lu dans votre sauvegarde.
 - **Les souterrains et les Abysses** ont leur propre carte.
 - **Les quêtes et les boss** ont leur fiche : où aller, quoi apporter, comment l'invoquer.
 - **Dans le jeu aussi** : la touche M peut ouvrir cette carte à la place de celle du jeu.
+
+Chaque fiche montre l'objet ou la créature **en 3D, à sa vraie place dans le décor** :
+
+<img src="docs/images/fiche.webp" width="100%" alt="La fiche du Sergent Piqueur : une guêpe en 3D dans le décor, et ce qu’elle donne">
 
 <details>
 <summary><b>La carte à la place de celle du jeu (touche M)</b></summary>
@@ -25,7 +29,9 @@ Réglages > « Carte dans le jeu » remplace l'onglet Carte du menu du jeu (touc
 
 ## Le guide en jeu
 
-<img src="docs/images/guide.svg" width="100%" alt="Coupe du terrain : le chemin marche, plane avec un pissenlit, plonge dans la mare, puis mène à un tube">
+<img src="docs/images/chemin.webp" width="100%" alt="Le chemin du guide, posé au sol entre les champignons, jusqu’à une amanite">
+
+<sub>Le vrai tracé du guide, posé ici sur le rendu 3D de la carte.</sub>
 
 Clique sur **Guider dans le jeu** : le chemin apparaît au sol, devant ton personnage, à sa couleur.
 
@@ -34,6 +40,8 @@ Clique sur **Guider dans le jeu** : le chemin apparaît au sol, devant ton perso
 - **Il nage** quand tu es dans l'eau, et sort par la rive qui raccourcit le trajet.
 - **Il prend les tubes S.T.P.** que vous avez débloqués quand ils font gagner du temps.
 - **Il enchaîne** : coche « Enchaîner », et dès que l'objet est ramassé, il passe au plus proche du même genre.
+
+<img src="docs/images/guide.svg" width="100%" alt="Coupe du terrain : le chemin marche, plane avec un pissenlit, plonge dans la mare, puis mène à un tube">
 
 <details>
 <summary><b>Comment les chemins sont calculés, et leurs limites</b></summary>
@@ -73,7 +81,7 @@ Si un objet est caché dans quelque chose (mallette, arrosoir, thermos…), la f
 
 ## L'établi
 
-<img src="docs/images/etabli.svg" width="100%" alt="Une recette de hache : deux ingrédients déjà en stock, le troisième manque et un chemin mène où le trouver">
+<img src="docs/images/etabli.webp" width="100%" alt="L’établi ouvert sur le sabre cramoisi : comment le débloquer et ses ingrédients">
 
 L'onglet **Établi** reprend celui du jeu, et compte ce que vous avez dans vos sacs et vos coffres. Clique sur ce qui manque : la carte montre où le trouver. Une recette pas encore débloquée t'indique quoi analyser ou quelle puce chercher.
 
@@ -165,7 +173,7 @@ Lance `Désinstaller.cmd`, puis supprime le dossier.
 - `carte/` : le serveur, l'installateur, le suivi de la partie, le guide en jeu et le site (`carte/web/`)
 - `essai/` : les outils qui fabriquent la carte à partir du jeu
 - `outils/ooz-wasm/` : décompression, bibliothèque tierce sous licence GPL-3.0
-- `docs/images/` : les illustrations de cette page, dessinées par `outils/bannieres.py`
+- `docs/images/` : les captures de cette page, et les dessins faits par `outils/bannieres.py`
 
 </details>
 

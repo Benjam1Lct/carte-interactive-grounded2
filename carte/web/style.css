@@ -1,6 +1,6 @@
 @font-face{font-family:Titre;src:url(jeu/titre.ttf);font-display:block}@font-face{font-family:Texte;src:url(jeu/texte.ttf);font-display:block}
 :root{--fond:#0f1006;--base:#444a1a;--acc1:#5a6b28;--vif:#7dff5c;--vif2:#4cb62b;--texte:#baf4ae;--titre:#baf4ae;--sous:#bfe466;--sel:#facb00;--btn:#30502b;--btn2:#2c6b19;--alerte:#ff503a;--gris:#6fae7f;--metal:#a9aaa8}
-*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#121810;color:var(--texte);font:19px/1.2 Texte,'Gill Sans',sans-serif;letter-spacing:.02em;user-select:none}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--fond);color:var(--texte);font:19px/1.2 Texte,'Gill Sans',sans-serif;letter-spacing:.02em;user-select:none}
 button,input{font:inherit;color:inherit;letter-spacing:inherit}button{cursor:pointer;border:0;background:none;padding:0}:focus-visible{outline:2px solid var(--sel);outline-offset:1px}[hidden]{display:none!important}
 canvas{position:fixed;top:0;left:var(--g,0);width:calc(100% - var(--g,0px));height:100%;touch-action:none;cursor:grab}canvas.tire{cursor:grabbing}canvas.point{cursor:pointer}
 /* panneau : le vrai cadre du S.C.A.B. */
