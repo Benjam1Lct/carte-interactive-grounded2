@@ -1,5 +1,6 @@
 import{personnages}from'./perso.js';import{secours}from'./decode.js';
 // Moteur 3D de la carte : ne dessine que le visible, ne redessine que si quelque chose change.
+const BLEU=/[?&]jeu\b/.test(location.search);// dans le menu du jeu, le fond prend sa couleur
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],no=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l)};
 const mul4=(a,b)=>{const r=new Float64Array(16);for(let c=0;c<4;c++)for(let l=0;l<4;l++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+l]*b[c*4+k];r[c*4+l]=s}return r};
 const COMMUN=`#version 300 es
@@ -82,7 +83,7 @@ void main(){gl_PointSize=1.;gl_Position=vec4(0.,0.,0.,1.);}`,FZ=`#version 300 es
 precision highp float;uniform highp sampler2D prof;uniform ivec2 ou;uniform vec2 ab;uniform float w;out vec4 o;void main(){float n=0.;for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){float v=ab.y/(texelFetch(prof,ou+ivec2(i,j)*3,0).r*2.-1.+ab.x);if(v<w)n+=1.;}o=vec4(n/9.);}`;
 const VPL=`#version 300 es
 precision highp float;uniform mat4 vp;uniform vec3 cadre;out vec2 u,m;void main(){u=vec2(gl_VertexID&1,gl_VertexID>>1);m=cadre.xy+u*cadre.z;gl_Position=vp*vec4(m,0.,1.);}`,FPL=`#version 300 es
-precision highp float;in vec2 u,m;uniform sampler2D plan,reg;uniform float fond,traits;out vec4 o;void main(){if(fond>.5){vec2 q=m/10000.,w=fwidth(q),l=1.-smoothstep(vec2(0.),w*1.3,abs(fract(q-.5)-.5));o=vec4(mix(vec3(.075,.095,.06),vec3(.17,.22,.12),max(l.x,l.y)*.75),1.);return;}vec4 k=texture(plan,u);o=k;if(traits>.5){float r=texture(reg,u).a;o=vec4(mix(k.rgb,vec3(1.,.95,.75),r*.8),max(k.a,r*.8));}}`;
+precision highp float;in vec2 u,m;uniform sampler2D plan,reg;uniform float fond,traits;out vec4 o;void main(){if(fond>.5){vec2 q=m/10000.,w=fwidth(q),l=1.-smoothstep(vec2(0.),w*1.3,abs(fract(q-.5)-.5));o=vec4(mix(${BLEU?"vec3(.035,.115,.185),vec3(.10,.27,.38)":"vec3(.075,.095,.06),vec3(.17,.22,.12)"},max(l.x,l.y)*.75),1.);return;}vec4 k=texture(plan,u);o=k;if(traits>.5){float r=texture(reg,u).a;o=vec4(mix(k.rgb,vec3(1.,.95,.75),r*.8),max(k.a,r*.8));}}`;
 const VDC=`#version 300 es
 precision highp float;precision highp int;layout(location=0)in vec4 a;layout(location=1)in vec4 b;layout(location=2)in vec4 c;uniform mat4 vp;flat out vec3 X,Y,Z,O;void main(){int f=gl_VertexID/6,k=gl_VertexID%6;vec2 q=vec2(k==1||k==2||k==4?1:-1,k==2||k==4||k==5?1:-1);float s=(f&1)==1?1.:-1.;q.x*=s;int x=f/2;vec3 l=x==0?vec3(s,q):x==1?vec3(q.y,s,q.x):vec3(q,s);
 X=a.xyz;Y=vec3(a.w,b.xy);Z=vec3(b.zw,c.x);O=c.yzw;gl_Position=vp*vec4(mat3(X,Y,Z)*l+O,1.);}`,FDC=COMMUN+`

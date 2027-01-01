@@ -8,7 +8,7 @@ jour('ouverture '+innerWidth+'x'+innerHeight+' @'+devicePixelRatio+' tactile '+n
 setTimeout(()=>{if(document.querySelector('#accueil:not(.fin)'))jour('toujours en chargement après 25 s : '+document.querySelector('#accueil p').textContent+' '+document.querySelector('#accueil i').style.width)},25000)}
 </script></head><body>
 <canvas id="c" aria-label="Carte du parc"></canvas>
-<canvas id="trace" hidden></canvas><div id="marques"></div><div id="bulle" hidden></div>
+<div id="marques"></div><div id="bulle" hidden></div>
 <aside id="scab"><div class="ecran">
   <header><img src="jeu/logo.png" alt="SCA.B 2K"><nav role="tablist">
     <button data-o="calques" title="Calques"><i style="--i:url(jeu/carte.png)"></i></button><button data-o="progres" title="Progression"><i style="--i:url(jeu/molaire.png)"></i></button><button data-o="etabli" title="Établi"><i class="em"></i></button><button data-o="boss" title="Boss"><i class="bo"></i></button><button data-o="quetes" title="Quêtes"><i class="qu"></i></button><button data-o="etages" title="Sous terre"><i class="et"></i></button><button data-o="reglages" title="Réglages"><i style="--i:url(jeu/outils.png)"></i></button></nav></header>
@@ -21,6 +21,7 @@ setTimeout(()=>{if(document.querySelector('#accueil:not(.fin)'))jour('toujours e
 <aside id="detail" hidden><div class="ecran"></div></aside>
 <div id="joueurs"></div><div id="info" class="plaque" hidden></div>
 <div id="cnx" hidden><div class="boite plaque" role="dialog" aria-label="Connexion au jeu"><div class="ecr"><div class="h"><i class="prise"></i><h1>Connexion au jeu</h1><button class="x" title="Fermer" aria-label="Fermer">×</button></div><div class="jeu"></div><div class="liste"></div><div class="fin" hidden><button class="b" data-id="">Se déconnecter</button></div></div></div></div>
+<div id="qui" hidden><div class="boite plaque" role="dialog" aria-modal="true" aria-label="Choix des joueurs"><div class="ecr"><div class="h"><h1></h1><button class="x" title="Fermer" aria-label="Fermer">×</button></div><p class="quoi"></p><div class="gens"></div><button class="ok"></button></div></div></div>
 <div id="outils"><button data-z="1" title="Zoomer">+</button><button data-z="-1" title="Dézoomer">−</button><button data-a="poser" title="Poser un point" aria-label="Poser un point"><i class="ep"></i></button></div>
 <div id="cartes" class="plaque"><button data-k="parc">Parc</button><button data-k="abysse">Abysse</button></div><div id="foc" class="plaque" hidden></div><div id="annonces" aria-live="polite"></div><div id="guide" class="plaque" hidden></div><div id="pose" class="plaque" hidden><span>Touche la carte pour poser ton point</span><button>Annuler</button></div><div id="zone"></div>
 <section id="fiche" hidden></section>

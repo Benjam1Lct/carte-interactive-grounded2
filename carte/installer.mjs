@@ -29,6 +29,9 @@ else{const s=fs.statfsSync(nu),go=s.bavail*s.bsize/2**30;if(go<8)stop(`Il faut e
   console.log('Fabrication à partir de ton jeu. Compte plusieurs minutes ; tu peux utiliser ton PC pendant ce temps.\n');
   const c=await new Promise(r=>spawn(process.execPath,[path.join(nu,'../essai/maj.mjs')],{stdio:'inherit'}).on('exit',r).on('error',()=>r(1)));if(c)stop('La carte n’a pas pu être fabriquée. Rien d’autre n’a été mis en place.')}
 
+// le petit client, s'il était là avant : la carte complète fait la même chose, les deux se gêneraient
+if(!opt('sans-demarrage')&&fs.existsSync(path.join(process.env.LOCALAPPDATA||'','Guide Grounded 2/carte/joueur.mjs'))){titre('Le petit client');spawnSync(process.execPath,[path.join(nu,'installer-joueur.mjs'),'--retirer'],{stdio:'inherit'});console.log('La carte complète le remplace.')}
+
 titre('Lancement automatique');let auto=false;
 if(opt('sans-demarrage'))console.log('Passé.');
 else{const autre=D.installe(),ailleurs=autre&&path.resolve(autre).toLowerCase()!==path.resolve(nu).toLowerCase();if(ailleurs)console.log('Une autre installation s’en occupe déjà : '+autre);

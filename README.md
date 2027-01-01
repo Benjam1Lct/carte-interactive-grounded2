@@ -15,7 +15,7 @@ Projet de fan, non affilié à Obsidian ni à Xbox. Aucune image ni donnée du j
 2. Mets le dossier à l'endroit où il restera (pas dans « Téléchargements »). Si c'est un .zip : clic droit, **Extraire tout**.
 3. Ferme le jeu, puis double-clique sur `Installer.cmd`.
 
-L'installateur trouve le jeu et les sauvegardes, fabrique la carte (plusieurs minutes), puis met en place le lancement automatique. Il te demande ton accord avant chaque ajout.
+L'installateur trouve le jeu et les sauvegardes, fabrique la carte (compte une bonne demi-heure, sans rien faire), puis met en place le lancement automatique. Il te demande ton accord avant chaque ajout.
 
 Windows peut afficher un avertissement pour un fichier venu d'Internet. Les fichiers `.cmd` et `.mjs` s'ouvrent avec le Bloc-notes : tu peux lire ce qu'ils font avant d'accepter. Si Windows refuse, ne désactive pas ses protections : récupère plutôt le projet avec `git clone`.
 
@@ -26,19 +26,37 @@ Windows peut afficher un avertissement pour un fichier venu d'Internet. Les fich
 - Dans la carte, **Connexion au jeu** permet de choisir ta sauvegarde.
 
 ## Un joueur par appareil
-En haut de la carte, choisis ton joueur : « Guider dans le jeu », « Placer dans le jeu » et les itinéraires sont alors pour toi. Sur le PC d'un joueur relié, la carte le reconnaît seule ; un téléphone ou une tablette demande une fois, puis s'en souvient. Le guide s'arrête tout seul quand l'objet est ramassé.
+« Guider dans le jeu » et « Placer dans le jeu » demandent pour qui : un joueur, plusieurs ou tout le monde. Le dernier choix est proposé en premier. Le joueur choisi en haut de la carte sert aux fiches (sac, niveaux d'outils).
+
+Réglages > « Carte dans le jeu » remplace l'onglet Carte du menu du jeu (touche M) par cette carte, sur le PC qui la fait tourner. C'est une image posée par-dessus : rien n'est changé dans le jeu, et la recherche s'y fait avec ton clavier : clique dans le champ et écris. Entrée, Échap ou un clic ailleurs rend les touches au jeu.
+
+« Placer dans le jeu » affiche une épingle par-dessus le jeu, sans chemin. Tu peux en poser autant que tu veux ; elles s'effacent quand tu ramasses l'objet ou avec « Retirer ».
+
+Si ton omni-outil est trop faible pour une ressource, sa fiche te le dit avant que tu y ailles.
+Si un objet est caché dans quelque chose (mallette, arrosoir, thermos…), la fiche et le guide en jeu le disent, avec le code quand il en faut un. Ils préviennent aussi quand une roche fissurée, de la rouille ou des racines barrent le passage, et avec quoi les casser : la bombe qu'il faut, si tu l'as dans ton sac, si elle est dans vos coffres, ou si la recette reste à débloquer. Ce que vous avez déjà cassé est lu dans la sauvegarde. Le guide contourne les zones froides quand un autre chemin existe.
 
 Pour ouvrir la carte sur un téléphone : **Réglages** montre un QR code. L'appareil doit être sur le même réseau. S'il ne charge pas, `carte/journal.txt` dit s'il est arrivé jusqu'au PC (lignes « [arrivée] »).
 
 ## Guider les autres joueurs
-« Guider dans le jeu » et « Placer dans le jeu » agissent sur le PC du joueur choisi. « Placer » y utilise la souris et le clavier quelques secondes, seulement quand on appuie sur le bouton. Chaque autre joueur installe pour cela un petit client, une seule fois, sur son PC :
+« Guider dans le jeu » et « Placer dans le jeu » agissent sur le PC de chaque joueur choisi. Chaque autre joueur installe pour cela un petit client, une seule fois, sur son PC :
 1. Il ouvre la carte sur son PC (http://grounded.local, sur le même réseau que toi), puis **Réglages**, **Télécharger le petit client**. Il peut aussi télécharger ce projet.
 2. Il décompresse le dossier et lance `Installer.cmd` (`Installer (joueur).cmd` dans ce projet).
 
 Ensuite, tout est automatique : le client démarre avec son jeu, trouve la carte sur le réseau et s'arrête avec le jeu. Il se met aussi à jour tout seul, depuis le PC qui fait tourner la carte. Il n'accepte que les fichiers signés par la carte d'où vient son .zip (un client installé depuis ce projet ne se met pas à jour : télécharge-le plutôt depuis la carte). Si une nouvelle version ne démarre pas, il remet l'ancienne. Il lui faut Grounded 2 sur Steam, Node.js et Python, mais pas la carte. Pour l'enlever : `Désinstaller (joueur).cmd`, ou `Desinstaller.cmd` dans `%LOCALAPPDATA%\Guide Grounded 2`.
 
-## Itinéraires
-Les chemins suivent le sol praticable du jeu. Les sauts et la nage sont vérifiés contre le décor : un passage bouché par un mur est écarté. Là où le sol du jeu s'interrompt (toits, étagères, étages), la carte cherche un passage dans l'espace libre et indique de combien il faut monter ou descendre. Si l'objet est enfermé dans une paroi, le tracé s'arrête juste devant et le dit. Les bases que vous construisez ne sont pas prises en compte.
+## La carte sur plusieurs PC
+Un autre joueur peut aussi installer la carte complète, avec `Installer.cmd` : elle s'ouvre alors chez lui même si ton PC est éteint. Une seule carte tourne à la fois sur le réseau : le premier PC qui lance le jeu l'ouvre, les autres s'y relient, et un autre prend la suite s'il s'arrête. Les points posés à la main et les objets cochés à la main restent sur le PC où tourne la carte.
+
+## Chemins
+Les chemins suivent le sol praticable du jeu, puis la carte finit le trajet pas à pas sur les vraies formes solides du décor : marche, sauts de 2,3 m de haut au plus, chutes de quelques mètres, nage, entrées de grottes. Elle ne propose jamais de grimper une paroi ni de traverser un mur. Quand aucun accès à pied n'existe, le tracé s'arrête au plus près et dit combien il manque en hauteur : il faut alors construire ou planer. Les bases que vous construisez ne sont pas prises en compte. Le premier calcul vers un endroit difficile peut prendre une dizaine de secondes.
+Le guide se sert des tubes S.T.P. que vous avez débloqués quand ils raccourcissent le chemin : il emmène d'abord au tube le plus utile, dit quelle destination choisir, puis reprend après la téléportation. La carte montre les deux tubes. Il évite aussi les pentes de plus de 60°, où le personnage glisse, et les sauts où l'on ne tiendrait pas à l'arrivée ; il n'en propose un que s'il n'a rien trouvé d'autre.
+
+Pour descendre, il tient compte de ce que chacun a sur lui : chute libre jusqu'à 19 m (le jeu ne blesse qu'à partir de 22 m environ), vol plané avec un duvet de pissenlit ou sur l'araignée. Le trajet change tout seul quand on monte sur sa monture ou qu'on prend un pissenlit.
+
+Pour récolter sans rouvrir la carte, coche « Enchaîner » au moment de guider : dès que l'objet est ramassé (ou s'il n'est plus là), le guide passe au plus proche du même genre. Les endroits déjà vidés ne reviennent pas avant 30 minutes.
+
+Touche un joueur sur la carte pour ouvrir sa fiche : « Guider dans le jeu » mène jusqu'à lui et suit ses déplacements.
+
 Pour une créature, le guide suit la plus proche encore en vie autour de toi ; s'il n'y en a pas, il t'emmène là où elle apparaît.
 
 ## Quand le jeu est mis à jour
@@ -50,7 +68,7 @@ Lance `Désinstaller.cmd`, puis supprime le dossier.
 ## Ce que fait la carte, et ne fait pas
 - Les fichiers du jeu, les sauvegardes et la mémoire du jeu sont **seulement lus**.
 - Rien n'est envoyé sur Internet. Si tu l'acceptes, les appareils de ton réseau peuvent ouvrir la carte.
-- Le bouton « Placer dans le jeu » est le seul à utiliser la souris et le clavier, et seulement quand tu cliques dessus.
+- La carte n'utilise jamais la souris ni le clavier du jeu (sauf les lettres que tu tapes dans un champ de la carte affichée dans le jeu, qui vont au champ) : le guide et les épingles sont seulement affichés par-dessus.
 - Ferme la carte avant de lancer un autre jeu protégé par un anti-triche.
 
 ## Dossiers

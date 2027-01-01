@@ -21,9 +21,11 @@ carte/version.json
 carte/suivi.json
 carte/marques.json
 carte/epingles.json
+carte/poses.json
 carte/journal.txt
 carte/guetteur.txt
 carte/joueur.txt
 carte/cle-maj.pem
 carte/carte.pub
 .claude/settings.local.json
+carte/enchaine.txt

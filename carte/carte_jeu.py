@@ -1,0 +1,358 @@
+"""Montre notre carte par-dessus celle du jeu quand le joueur l'ouvre (touche M), et la cache quand il la ferme.
+Le jeu est seulement LU (quelle fenêtre est ouverte). Aucune touche, aucun clic ne lui est envoyé.
+Le clavier reste au jeu, sauf pendant qu'on écrit dans un champ de la carte : les lettres vont alors au champ (classe Clavier).
+Lancé par la carte quand « Carte dans le jeu » est activé (Réglages) ; s'arrête avec elle, ou avec le jeu.
+La carte est une image posée comme le guide : le jeu en vrai plein écran plante (DLSS) dès qu'une vraie fenêtre l'en fait sortir."""
+import base64, collections, ctypes as C, ctypes.wintypes as W, json, os, re, socket, struct, subprocess, sys, threading, time, unicodedata, urllib.request, uuid
+ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, ICI)
+import direct as D
+U = C.WinDLL('user32', use_last_error=True); G = C.WinDLL('gdi32'); KN = C.WinDLL('kernel32'); P = D.P
+U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
+SUITE = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+def sig(f, r, *a): f.restype = r; f.argtypes = list(a)
+sig(U.GetForegroundWindow, W.HWND); sig(U.GetWindowThreadProcessId, W.DWORD, W.HWND, C.POINTER(W.DWORD)); sig(U.EnumWindows, W.BOOL, SUITE, W.LPARAM)
+sig(U.GetClassNameW, C.c_int, W.HWND, W.LPWSTR, C.c_int); sig(U.FindWindowExW, W.HWND, W.HWND, W.HWND, W.LPCWSTR, W.LPCWSTR); sig(U.GetWindowRect, W.BOOL, W.HWND, C.POINTER(W.RECT))
+sig(U.GetClientRect, W.BOOL, W.HWND, C.POINTER(W.RECT)); sig(U.ClientToScreen, W.BOOL, W.HWND, C.POINTER(W.POINT)); sig(U.ShowWindow, W.BOOL, W.HWND, C.c_int); sig(U.IsWindow, W.BOOL, W.HWND); sig(U.IsWindowVisible, W.BOOL, W.HWND)
+sig(U.SetWindowPos, W.BOOL, W.HWND, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int, W.UINT); sig(U.SetWindowRgn, C.c_int, W.HWND, C.c_void_p, W.BOOL); sig(G.CreateRectRgn, C.c_void_p, *[C.c_int] * 4)
+sig(U.GetWindowLongPtrW, C.c_ssize_t, W.HWND, C.c_int); sig(U.SetWindowLongPtrW, C.c_ssize_t, W.HWND, C.c_int, C.c_ssize_t)
+def dit(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
+def pid(h): p = W.DWORD(); U.GetWindowThreadProcessId(h, C.byref(p)); return p.value
+def rect(h): r = W.RECT(); U.GetWindowRect(h, C.byref(r)); return r
+
+class Menu:  # quelle fenêtre du jeu est ouverte, et sur quel onglet
+    def __init__(s): s.j = D.Jeu(); s.pid = KN.GetProcessId(W.HANDLE(s.j.h)); s.cl = {}; s.gi = 0; s.t = 0
+    def props(s, o):  # les champs d'un objet et leur place, d'après la description que le jeu en garde
+        j = s.j; k = c = j.ptr(o + D.CLASSE)
+        if c in s.cl: return s.cl[c]
+        R = {}
+        while k:
+            f = j.ptr(k + 0x50); n = 0
+            while f and n < 1500:
+                b = j.lire(f + 0x44, 4)
+                if b: R.setdefault(j.nom(f + 0x20), struct.unpack('<i', b)[0])
+                f = j.ptr(f + 0x18); n += 1
+            k = j.ptr(k + D.SUPER)
+        if R: s.cl[c] = R
+        return R
+    def classe(s, o): return s.j.nom(s.j.ptr(o + D.CLASSE) + 24)
+    def lit(s):  # (fenêtres ouvertes, onglet du menu) ; None si le jeu n'est pas prêt
+        j = s.j
+        if not s.gi or time.time() - s.t > 5: w = j.monde(); s.gi = j.ptr(w + P['World']['OwningGameInstance']) if w else 0; s.t = time.time()
+        if not s.gi: return None
+        o = s.props(s.gi).get('WidgetManager'); wm = j.ptr(s.gi + o) if o else 0
+        if not wm: return None
+        R = s.props(wm); a, n = j.tab(wm + R['WindowStack']) if 'WindowStack' in R else (0, 0); L = []
+        for i in range(min(n, 20)): x = j.ptr(a + 8 * i); L.append(s.classe(x) if x else '')
+        return L, s.onglet(j.ptr(a + 8 * (n - 1))) if L and 'InGameMenu' in L[-1] else ''
+    def onglet(s, x):  # l'onglet réellement montré, pas le dernier utilisé
+        j = s.j; Q = s.props(x); w = j.ptr(x + Q['Tabs']) if 'Tabs' in Q else 0
+        if not w: return ''
+        R = s.props(w); b = j.lire(w + R['ActiveWidgetIndex'], 4); a, n = j.tab(w + R['Slots']); i = struct.unpack('<i', b)[0] if b else -1
+        if not 0 <= i < min(n, 30): return ''
+        o = j.ptr(a + 8 * i); y = j.ptr(o + s.props(o)['Content']) if o else 0; return s.classe(y) if y else ''
+    def carte(s):
+        v = s.lit(); return bool(v and v[1].startswith('UI_Map')), v
+
+sig(KN.CreateToolhelp32Snapshot, C.c_void_p, W.DWORD, W.DWORD); sig(KN.Process32FirstW, W.BOOL, C.c_void_p, C.c_void_p); sig(KN.Process32NextW, W.BOOL, C.c_void_p, C.c_void_p); sig(KN.CloseHandle, W.BOOL, C.c_void_p)
+sig(KN.OpenProcess, C.c_void_p, W.DWORD, W.BOOL, W.DWORD); sig(KN.SetPriorityClass, W.BOOL, C.c_void_p, W.DWORD); sig(G.D3DKMTSetProcessSchedulingPriorityClass, C.c_long, C.c_void_p, C.c_int)
+class Page:  # notre carte dans un Edge SANS fenêtre : rien à activer, rien qui puisse faire sortir le jeu du plein écran
+    def __init__(s, url, w, h, ech=1):
+        exe = next(p for p in (os.path.join(os.environ.get(v, ''), r'Microsoft\Edge\Application\msedge.exe') for v in ('ProgramFiles(x86)', 'ProgramFiles')) if os.path.exists(p))
+        dos = os.path.join(ICI, 'donnees-navigateur'); port = os.path.join(dos, 'DevToolsActivePort')
+        if os.path.exists(port): os.remove(port)
+        s.p = subprocess.Popen([exe, '--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dos, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--mute-audio', '--hide-scrollbars', f'--force-device-scale-factor={ech}', f'--window-size={round(w / ech)},{round(h / ech)}', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        s.n = 0; s.brut = None; s.neuf = threading.Event(); s.num = 0; s.mort = False; s.ecrit = False; s.rep = {}; s.v = threading.Lock(); s.on = False
+        try:
+            fin = time.time() + 20; t = None
+            while time.time() < fin and not t:
+                time.sleep(.1)
+                try: pt = int(open(port).readline()); t = next(x for x in json.load(urllib.request.urlopen(f'http://127.0.0.1:{pt}/json', timeout=2)) if x['type'] == 'page')
+                except (OSError, ValueError, StopIteration): t = None
+            if not t: raise RuntimeError('la page de la carte ne s’est pas ouverte')
+            s.k = socket.create_connection(('127.0.0.1', pt), 5); s.k.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); s.k.sendall(f"GET {t['webSocketDebuggerUrl'].split(str(pt), 1)[1]} HTTP/1.1\r\nHost: 127.0.0.1:{pt}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+            s.f = s.k.makefile('rb'); assert b'101' in s.f.readline()
+            while s.f.readline() not in (b'\r\n', b''): pass
+            s.k.settimeout(None); threading.Thread(target=s.ecoute, daemon=True).start()
+            s.dit('Page.enable'); s.dit('Runtime.enable'); s.dit('Runtime.addBinding', name='ecritDansJeu'); s.taille(w, h, ech); s.dit('Emulation.setFocusEmulationEnabled', enabled=True); s.dit('Page.navigate', url=url)
+        except BaseException: s.ferme(); raise
+    def taille(s, w, h, ech): s.w, s.h, s.ech = w, h, ech; i = s.demande('Browser.getWindowForTarget'); i and s.demande('Browser.setWindowBounds', windowId=i['windowId'], bounds={'width': round(w / ech), 'height': round(h / ech)}); s.dit('Emulation.setDeviceMetricsOverride', width=round(w / ech), height=round(h / ech), deviceScaleFactor=ech, mobile=False)
+    def dit(s, m, **p):
+        with s.v:
+            s.n += 1; b = json.dumps({'id': s.n, 'method': m, 'params': p}).encode(); n = len(b); q = os.urandom(4)
+            t = bytes([0x81, 0x80 | n]) if n < 126 else bytes([0x81, 0xFE]) + struct.pack('>H', n)
+            try: s.k.sendall(t + q + bytes(x ^ q[i & 3] for i, x in enumerate(b)))
+            except OSError: s.mort = True
+            return s.n
+    def demande(s, m, **p):
+        n = s.dit(m, **p); fin = time.time() + 3
+        while n not in s.rep and time.time() < fin and not s.mort: time.sleep(.005)
+        return s.rep.pop(n, None)
+    def ecoute(s):
+        b = b''
+        try:
+            while True:
+                a = s.f.read(2); n = a[1] & 127
+                if n == 126: n = struct.unpack('>H', s.f.read(2))[0]
+                elif n == 127: n = struct.unpack('>Q', s.f.read(8))[0]
+                d = s.f.read(n)
+                if a[0] & 15 == 8: break
+                if a[0] & 15 > 2: continue
+                b = b + d if b else d
+                if not a[0] & 128: continue
+                if b.startswith(b'{"method":"Page.screencastFrame"'):  # une image : on répond tout de suite, elle sera décodée ailleurs
+                    i = b.index(b'"data":"') + 8; k = b.index(b'"', i); s.dit('Page.screencastFrameAck', sessionId=int(re.search(rb'"sessionId":(\d+)', b[k:])[1])); s.brut = b[i:k]; s.num += 1; s.neuf.set(); b = b''; continue
+                o = json.loads(b); b = b''
+                if o.get('method') == 'Runtime.bindingCalled': s.ecrit = o['params']['payload'] == '1'  # un champ de texte est actif ou non (web/dansjeu.js)
+                elif 'id' in o and 'result' in o and o['result']: s.rep[o['id']] = o['result']
+        except (OSError, IndexError, struct.error, ValueError): pass
+        s.mort = True
+    def passe_avant(s):  # le jeu occupe toute la carte graphique : sans ça, notre page n'est dessinée qu'après lui
+        class PE(C.Structure): _fields_ = [('n', W.DWORD), ('u', W.DWORD), ('pid', W.DWORD), ('t', C.c_size_t), ('m', W.DWORD), ('th', W.DWORD), ('pere', W.DWORD), ('b', C.c_long), ('f', W.DWORD), ('exe', C.c_wchar * 260)]
+        h = KN.CreateToolhelp32Snapshot(2, 0); e = PE(C.sizeof(PE)); L = [s.p.pid]; ok = KN.Process32FirstW(h, C.byref(e))
+        while ok:
+            if e.pere == s.p.pid and e.exe.lower() == 'msedge.exe': L.append(e.pid)
+            ok = KN.Process32NextW(h, C.byref(e))
+        KN.CloseHandle(h); r = []
+        for i in L:
+            p = KN.OpenProcess(0x1200, False, i)
+            if p: KN.SetPriorityClass(p, 0x8000); r.append(next((v for v in (4, 3) if G.D3DKMTSetProcessSchedulingPriorityClass(p, v) == 0), 0)); KN.CloseHandle(p)
+        return r
+    def montre(s): s.on = True; s.dit('Page.setWebLifecycleState', state='active'); s.net = None; s.nettete(True)
+    def nettete(s, oui):  # en mouvement, des images plus légères donc plus nombreuses ; à l'arrêt, la pleine qualité
+        if oui == s.net: return
+        if s.net is not None: s.dit('Page.stopScreencast')
+        s.net = oui; s.dit('Page.startScreencast', format='jpeg', quality=90 if oui else 68, maxWidth=s.w, maxHeight=s.h)
+    def cache(s): s.on = False; s.ecrit = False; s.dit('Runtime.evaluate', expression='document.activeElement?.blur()'); s.dit('Page.stopScreencast'); s.dit('Page.setWebLifecycleState', state='frozen')  # ne consomme presque plus rien
+    def souris(s, t, x, y, b='none', bs=0, **p): s.dit('Input.dispatchMouseEvent', type=t, x=x / s.ech, y=y / s.ech, button=b, buttons=bs, **p)
+    def touche(s, t):  # une lettre, ou une touche d'édition
+        if isinstance(t, str): return s.dit('Input.insertText', text=t)
+        n, vk, ctrl = t; p = {'key': n, 'code': n, 'windowsVirtualKeyCode': vk, 'modifiers': 2 if ctrl else 0}
+        s.dit('Input.dispatchKeyEvent', type='rawKeyDown', **p, **({'commands': ['selectAll']} if n == 'a' else {})); s.dit('Input.dispatchKeyEvent', type='keyUp', **p)
+    def ferme(s):
+        s.mort = True
+        if s.p.poll() is None: s.p.terminate()
+
+class SZ(C.Structure): _fields_ = [('x', C.c_long), ('y', C.c_long)]
+class BF(C.Structure): _fields_ = [(k, C.c_ubyte) for k in 'abcd']
+class BI(C.Structure): _fields_ = [('n', W.DWORD), ('w', C.c_long), ('h', C.c_long), ('p', W.WORD), ('b', W.WORD), ('r', W.DWORD * 6)]
+class RID(C.Structure): _fields_ = [('p', W.USHORT), ('u', W.USHORT), ('f', W.DWORD), ('h', W.HWND)]
+class CI(C.Structure): _fields_ = [('n', W.DWORD), ('f', W.DWORD), ('c', C.c_void_p), ('p', W.POINT)]
+V = C.c_void_p; I = C.c_int; GP = C.WinDLL('gdiplus'); SW = C.WinDLL('shlwapi')
+sig(U.CreateWindowExW, W.HWND, W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD, I, I, I, I, W.HWND, V, V, V); sig(U.UpdateLayeredWindow, W.BOOL, W.HWND, V, V, V, V, V, W.DWORD, V, W.DWORD); sig(U.DestroyWindow, W.BOOL, W.HWND)
+sig(U.PeekMessageW, W.BOOL, V, W.HWND, W.UINT, W.UINT, W.UINT); sig(U.GetRawInputData, W.UINT, V, W.UINT, V, V, W.UINT); sig(U.RegisterRawInputDevices, W.BOOL, V, W.UINT, W.UINT); sig(U.GetAsyncKeyState, C.c_short, I)
+sig(G.CreateCompatibleDC, V, V); sig(G.CreateDIBSection, V, V, V, W.UINT, V, V, W.DWORD); sig(G.SelectObject, V, V, V); sig(G.DeleteObject, W.BOOL, V); sig(SW.SHCreateMemStream, V, C.c_char_p, W.UINT)
+sig(GP.GdipCreateBitmapFromStream, I, V, V); sig(GP.GdipCreateFromHDC, I, V, V); sig(GP.GdipDrawImageRectI, I, V, V, I, I, I, I); sig(GP.GdipDisposeImage, I, V); sig(GP.GdipDeleteGraphics, I, V); sig(GP.GdipFlush, I, V, I); sig(GP.GdipSetCompositingMode, I, V, I); sig(GP.GdipSetInterpolationMode, I, V, I)
+sig(GP.GdipCreateBitmapFromFile, I, C.c_wchar_p, V); sig(GP.GdipCreateBitmapFromScan0, I, I, I, I, I, V, V); sig(GP.GdipGetImageGraphicsContext, I, V, V); sig(GP.GdipDrawImageRectRectI, I, V, V, *[I] * 9, V, V, V)
+sig(GP.GdipCreateSolidFill, I, W.DWORD, V); sig(GP.GdipFillPolygon2I, I, V, V, V, I); sig(GP.GdipDeleteBrush, I, V); sig(GP.GdipSetPixelOffsetMode, I, V, I)
+sig(G.DeleteDC, W.BOOL, V); sig(G.BitBlt, W.BOOL, V, I, I, I, I, V, I, I, W.DWORD)
+GP.GdiplusStartup(C.byref(V()), (C.c_ulong * 6)(1), None)
+# ce que le menu du jeu garde pour lui autour de l'onglet : heure, nom de l'onglet, jauges, bouton Fermer (sur un écran de 1920 x 1200 ; ancrés à un coin)
+GARDE = [('hg', [(0, 0), (424, 0), (416, 24), (391, 62), (380, 70), (0, 70)]), ('hd', [(-572, 0), (-560, 24), (-533, 62), (-520, 70), (-230, 70), (-230, 0)]),
+         ('bg', [(0, -196), (34, -190), (104, -156), (114, -146), (122, -124), (494, -124), (508, -118), (518, -92), (527, -18), (527, 0), (0, 0)]), ('bd', [(-214, -112), (-208, -118), (-54, -118), (-48, -112), (-48, -60), (-54, -54), (-208, -54), (-214, -60)])]
+def surface(w, h, bits): b = V(); g = V(); GP.GdipCreateBitmapFromScan0(w, h, 4 * w, 0xE200B, bits, C.byref(b)); GP.GdipGetImageGraphicsContext(b, C.byref(g)); return b, g
+def masque(w, h):  # 0 = visible, 255 = laissé au jeu ; le cadre est l'image même du jeu, étirée comme il le fait
+    k = min(w / 1920, h / 1080); m = C.create_string_buffer(4 * w * h); b, g = surface(w, h, m); f = V()
+    if GP.GdipCreateBitmapFromFile(os.path.join(ICI, 'web', 'jeu', 'frame.png'), C.byref(f)): raise RuntimeError('image du cadre absente')
+    GP.GdipSetPixelOffsetMode(g, 4); X = [0, round(250 * k), w - round(270 * k), w]; Y = [0, round(290 * k), h - round(154 * k), h]; A = [0, 250, 754, 1024]; B = [0, 290, 870, 1024]
+    for i in range(3):
+        for j in range(3): GP.GdipDrawImageRectRectI(g, f, X[i], Y[j], X[i + 1] - X[i], Y[j + 1] - Y[j], A[i], B[j], A[i + 1] - A[i], B[j + 1] - B[j], 2, None, None, None)
+    c = V(); GP.GdipCreateSolidFill(0xFFFFFFFF, C.byref(c))
+    for o, P in GARDE: p = (I * (2 * len(P)))(*[round(v * k) + (h if n % 2 and o[0] == 'b' else w if not n % 2 and o[1] == 'd' else 0) for n, v in enumerate(v for q in P for v in q)]); GP.GdipFillPolygon2I(g, c, p, len(P))
+    GP.GdipDeleteBrush(c); GP.GdipDisposeImage(f); GP.GdipDeleteGraphics(g); GP.GdipDisposeImage(b)
+    return m.raw[3::4].translate(bytes(255 if v > 200 else 0 for v in range(256)))
+# décodeur d'images de Windows (WIC) : celui de GDI+ ne traite qu'une image à la fois, même sur plusieurs fils
+OLE = C.WinDLL('ole32'); sig(OLE.CoInitializeEx, C.c_long, V, W.DWORD); sig(OLE.CoCreateInstance, C.c_long, V, V, W.DWORD, V, V); LOC = threading.local()
+def guid(t): return uuid.UUID(t).bytes_le
+def com(o, i, *a): return C.WINFUNCTYPE(C.c_long, V, *[type(v) if isinstance(v, C._SimpleCData) else V for v in a])(C.cast(C.cast(o, C.POINTER(V))[0], C.POINTER(V))[i])(o, *a)
+def libere(*L):
+    for o in L:
+        if o: com(o, 2)
+BGRA = guid('6fddc324-4e03-4bfe-b185-3d77768dc910')
+def decode_jpg(jpg, w, h, bits):
+    if not hasattr(LOC, 'f'): OLE.CoInitializeEx(None, 0); f = V(); OLE.CoCreateInstance(guid('cacaf262-9370-4615-a13b-9f5539da4c0a'), None, 1, guid('ec5ec8a9-c395-4314-9c77-54d7a935ff70'), C.byref(f)); LOC.f = f
+    st = V(SW.SHCreateMemStream(jpg, len(jpg))); d = V(); i = V(); c = V(); a, b = W.UINT(), W.UINT()
+    try:
+        if com(LOC.f, 4, st, None, W.DWORD(0), C.byref(d)) or com(d, 13, W.UINT(0), C.byref(i)) or com(i, 3, C.byref(a), C.byref(b)) or (a.value, b.value) != (w, h): return False
+        return com(LOC.f, 10, C.byref(c)) == 0 and com(c, 8, i, BGRA, C.c_int(0), None, C.c_double(0), C.c_int(0)) == 0 and com(c, 7, None, W.UINT(4 * w), W.UINT(4 * w * h), bits) == 0
+    finally: libere(c, i, d, st)
+class Calque:  # même sorte de fenêtre que le guide : un calque posé sur l'écran, que ni la souris ni le clavier ne peuvent toucher
+    def __init__(s, page):
+        s.h = U.CreateWindowExW(0x080800A8, 'Static', 'Carte Grounded', 0x80000000, 0, 0, 10, 10, None, None, None, None); s.t = None; s.vu = False; s.g = page; s.L = []; s.trou = None; s.v = threading.Lock(); s.vt = threading.Lock(); s.pris = s.montre_ = 0; s.fini = False; s.stop = False
+        U.RegisterRawInputDevices(C.byref(RID(1, 2, 0x100, s.h)), 1, C.sizeof(RID))  # la molette, seulement écoutée
+        s.F = [threading.Thread(target=s.decode, daemon=True) for _ in range(3)]  # trois images à la fois : la souris n'attend jamais le décodage
+        for f in s.F: f.start()
+    def taille(s, w, h):
+        if s.t == (w, h): return
+        with s.v: s.stop = True
+        while any(x['e'] == 1 for x in s.L): time.sleep(.002)
+        s.vide(); s.m = masque(w, h)
+        for _ in range(6):
+            b = BI(40, w, -h, 1, 32); p = V(); dc = G.CreateCompatibleDC(None); n = G.CreateDIBSection(dc, C.byref(b), 0, C.byref(p), None, 0); G.SelectObject(dc, n); s.L.append({'dc': dc, 'bmp': n, 'bits': p, 'e': 0, 'n': 0})  # e : 0 libre, 1 en cours, 2 prête
+        s.trou = s.L.pop(); n = bytearray(4 * w * h); m = s.m.translate(bytes(255 - v for v in range(256)))
+        for i in range(4): n[i::4] = m
+        C.memmove(s.trou['bits'], bytes(n), len(n))
+        s.t = w, h
+        with s.v: s.stop = False
+    def vide(s):
+        for x in s.L + [s.trou] * bool(s.trou): G.DeleteDC(x['dc']); G.DeleteObject(x['bmp'])
+        s.L = []; s.trou = None
+    def decode(s):
+        g = s.g
+        while not s.fini:
+            g.neuf.wait(.2); x = None
+            with s.v:
+                g.neuf.clear()
+                if g.num != s.pris and not s.stop:
+                    x = next((x for x in s.L if x['e'] == 0), None)
+                    if x: x['e'] = 1; x['n'] = s.pris = g.num; b = g.brut
+            if not x: time.sleep(.002) if g.num != s.pris else None; continue
+            try: ok = s.peint(x, base64.b64decode(b))
+            except Exception: ok = False
+            x['e'] = 2 if ok else 0
+    def peint(s, x, jpg):
+        w, h = s.t
+        if not decode_jpg(jpg, w, h, x['bits']): return False
+        with s.vt: ok = G.BitBlt(x['dc'], 0, 0, w, h, s.trou['dc'], 0, 0, 0x8800C6); G.GdiFlush()  # le menu du jeu reste visible autour ; le pochoir ne sert qu'à un fil à la fois, sinon la découpe échoue
+        return bool(ok)  # mal découpée, l'image couvrirait le menu du jeu : on ne la montre pas
+    def pose(s, x, y, apres=0):  # montre la dernière image prête, s'il y en a une nouvelle
+        P = [k for k in s.L if k['e'] == 2]; k = max(P, key=lambda k: k['n'], default=None); neuf = bool(k and k['n'] > max(s.montre_, apres))
+        if neuf:
+            U.UpdateLayeredWindow(s.h, None, C.byref(W.POINT(x, y)), C.byref(SZ(*s.t)), k['dc'], C.byref(W.POINT(0, 0)), 0, C.byref(BF(0, 0, 255, 1)), 2); s.montre_ = k['n']
+            if not s.vu: U.SetWindowPos(s.h, V(-1), 0, 0, 0, 0, 0x53); s.vu = True
+        for k in P: k['e'] = 0
+        return neuf
+    def dedans(s, x, y): return s.t is None or 0 <= x < s.t[0] and 0 <= y < s.t[1] and not s.m[y * s.t[0] + x]
+    def cache(s):
+        if s.vu: U.SetWindowPos(s.h, None, 0, 0, 0, 0, 0x97); s.vu = False
+    def molette(s):  # crans tournés depuis la dernière fois
+        m = W.MSG(); r = 0
+        while U.PeekMessageW(C.byref(m), None, 0, 0, 1):
+            if m.message == 0xFF:
+                b = C.create_string_buffer(64); n = W.UINT(64)
+                if U.GetRawInputData(V(m.lParam), 0x10000003, b, C.byref(n), 24) not in (0, 0xFFFFFFFF) and struct.unpack_from('<H', b, 28)[0] & 0x400: r += struct.unpack_from('<h', b, 30)[0]
+            U.DefWindowProcW(m.hWnd, m.message, W.WPARAM(m.wParam), W.LPARAM(m.lParam))
+        return r
+    def ferme(s):
+        s.fini = True
+        for f in s.F: f.join(1)
+        s.vide(); U.DestroyWindow(s.h)
+class Souris:  # suit la souris sans la prendre, et la rejoue dans la page
+    def __init__(s): s.p = None; s.b = [False, False]; s.d = [False, False]; s.t = 0
+    def suit(s, g, x, y, w, h, z, dedans):
+        o = W.POINT(); U.GetCursorPos(C.byref(o)); p = (min(max(o.x - x, 0), w - 1), min(max(o.y - y, 0), h - 1)); inv = U.GetSystemMetrics(23); d = [U.GetAsyncKeyState((2 if i else 1) if inv else (1, 2)[i]) for i in (0, 1)]
+        if s.p is None: s.p = p; s.b = [bool(v & 0x8000) for v in d]; return  # un bouton déjà tenu à l'ouverture ne compte pas
+        if p != s.p: s.p = p; g.souris('mouseMoved', *p, 'left' if s.d[0] else 'right' if s.d[1] else 'none', s.d[0] | s.d[1] << 1)
+        for i, n in enumerate(('left', 'right')):
+            v = bool(d[i] & 0x8000); vite = d[i] & 1 and not v and not s.b[i]  # clic plus court qu'une image
+            if v != s.b[i] or vite:
+                if (v or vite) and dedans(*p): s.d[i] = True; g.souris('mousePressed', *p, n, 1 << i, clickCount=1)  # la roue d'onglets et « Fermer » restent au jeu
+                if not v and s.d[i]: s.d[i] = False; g.souris('mouseReleased', *p, n, 0, clickCount=1)
+                s.b[i] = v
+        if s.d[0] or s.d[1] or z: s.t = time.perf_counter()
+        if z and dedans(*p): g.souris('mouseWheel', *p, deltaX=0, deltaY=-z)
+
+class TK(C.Structure): _fields_ = [('vk', W.DWORD), ('sc', W.DWORD), ('f', W.DWORD), ('t', W.DWORD), ('x', C.c_size_t)]
+CROCHET = C.WINFUNCTYPE(C.c_ssize_t, C.c_int, W.WPARAM, W.LPARAM)
+sig(U.SetWindowsHookExW, V, I, CROCHET, V, W.DWORD); sig(U.UnhookWindowsHookEx, W.BOOL, V); sig(U.CallNextHookEx, C.c_ssize_t, V, I, W.WPARAM, W.LPARAM); sig(KN.GetModuleHandleW, V, W.LPCWSTR)
+sig(U.GetKeyboardLayout, V, W.DWORD); sig(U.ToUnicodeEx, I, W.UINT, W.UINT, V, V, I, W.UINT, V)
+class Clavier:
+    """Pendant qu'un champ de la carte est actif, les touches tapées vont au champ et pas au jeu (M fermerait la carte).
+    Rien n'est retenu ni écouté le reste du temps : l'écoute n'existe que tant que le champ est actif. Rien n'est noté."""
+    EDIT = {0x08: 'Backspace', 0x2E: 'Delete', 0x25: 'ArrowLeft', 0x27: 'ArrowRight', 0x23: 'End', 0x24: 'Home', 0x0D: 'Enter', 0x1B: 'Escape'}
+    MORTS = {'^': '\u0302', '¨': '\u0308', '`': '\u0300', '~': '\u0303', '´': '\u0301'}
+    def __init__(s): s.actif = False; s.file = collections.deque(); s.bas = set(); s.mort = ''; s.fil = None; s.fn = CROCHET(s.recoit)
+    def regle(s, oui):
+        if oui and not s.actif: s.file.clear(); s.mort = ''
+        s.actif = oui
+        if oui and not (s.fil and s.fil.is_alive()): s.fil = threading.Thread(target=s.tourne, daemon=True); s.fil.start()
+    def tourne(s):
+        h = U.SetWindowsHookExW(13, s.fn, KN.GetModuleHandleW(None), 0); m = W.MSG(); fin = time.time() + 2
+        if not h: dit('clavier indisponible', C.get_last_error()); s.actif = False; return
+        try:
+            while s.actif or s.bas and time.time() < fin:  # une touche gardée l'est jusqu'à ce qu'elle remonte
+                if s.actif: fin = time.time() + 2
+                while U.PeekMessageW(C.byref(m), None, 0, 0, 1): pass
+                U.MsgWaitForMultipleObjects(0, None, False, 30, 0xFF)
+        finally: U.UnhookWindowsHookEx(h); s.bas.clear()
+    def recoit(s, n, w, l):
+        try:
+            if n == 0:
+                k = C.cast(l, C.POINTER(TK)).contents
+                if s.garde(k.vk, k.sc, w in (0x100, 0x104)): return 1
+        except Exception: s.actif = False
+        return U.CallNextHookEx(None, n, w, l)
+    def tenue(s, vk): return bool(U.GetAsyncKeyState(vk) & 0x8000)
+    def garde(s, vk, sc, bas):  # vrai si la touche est pour la carte
+        if not bas:
+            if vk in s.bas: s.bas.discard(vk); return True
+            return False
+        ctrl, alt, altgr = s.tenue(0x11), s.tenue(0x12), s.tenue(0xA5)
+        if not s.actif or alt and not altgr or s.tenue(0x5B) or s.tenue(0x5C): return False  # Alt+Tab, touche Windows : à Windows
+        if not (vk in (8, 9, 13, 27, 45, 46) or 0x20 <= vk <= 0x28 or 0x30 <= vk <= 0x5A or 0x60 <= vk <= 0x6F or 0xBA <= vk <= 0xE2): return False  # Maj, F1 à F12, volume…
+        s.bas.add(vk)
+        if vk == 9: vk = 13
+        if vk in s.EDIT:
+            s.mort = ''; s.file.append((s.EDIT[vk], vk, False))
+            if vk in (13, 27): s.actif = False
+        elif ctrl and not altgr:
+            if vk == 0x41: s.file.append(('a', vk, True))
+        else:
+            e = (C.c_ubyte * 256)(); e[0x10] = 0x80 * s.tenue(0x10); e[0x14] = U.GetKeyState(0x14) & 1
+            if altgr: e[0x11] = e[0x12] = 0x80
+            b = C.create_unicode_buffer(8); r = U.ToUnicodeEx(vk, sc, e, b, 8, 4, U.GetKeyboardLayout(U.GetWindowThreadProcessId(U.GetForegroundWindow(), None))); t = b.value[:abs(r)] if r else ''
+            if r < 0: s.mort = t
+            elif t and t.isprintable(): s.file.append(unicodedata.normalize('NFC', t + s.MORTS.get(s.mort, '')) if s.mort else t); s.mort = ''
+        return True
+
+URL = f"http://localhost:{os.environ.get('PORT') or 4180}/?jeu"
+FIN = threading.Event()
+def boucle(ou):  # ou() -> (x, y, w, h) de l'écran du jeu quand sa carte est ouverte, sinon None ; False pour finir
+    ech = U.GetDpiForSystem() / 96; w, h = U.GetSystemMetrics(0), U.GetSystemMetrics(1); g = Page(URL, w, h, ech); q = Calque(g); m = Souris(); c = Clavier(); num = -1; t0 = 0; T = []
+    try:
+        time.sleep(6); q.taille(w, h); g.passe_avant(); KN.SetPriorityClass(V(-1), 0x8000); KN.SetThreadPriority(V(-2), 1); g.cache(); dit('pret')
+        while not g.mort and not FIN.is_set():
+            r = ou()
+            if r is False: break
+            if not r: c.regle(False)
+            z = q.molette()
+            if not r:
+                if g.on: g.cache(); q.cache(); m.p = None; T.sort(); T and dit('carte cachée ;', len(T), 'images, écart médian', round(T[len(T) // 2]), 'ms, 95 % sous', round(T[int(.95 * len(T))]), 'ms'); T = []
+                time.sleep(.03); continue
+            x, y, w, h = r
+            if (w, h) != (g.w, g.h): g.taille(w, h, ech)
+            q.taille(w, h)
+            if not g.on: num = g.num; t0 = t1 = time.perf_counter(); g.passe_avant(); g.montre()
+            m.suit(g, x, y, w, h, z, q.dedans); g.nettete(time.perf_counter() - m.t > .35)
+            while c.file:
+                t = c.file.popleft(); g.touche(t)
+                if t[0] in ('Enter', 'Escape'): g.ecrit = False
+            if g.ecrit != c.actif: c.regle(g.ecrit)
+            if q.pose(x, y, num):
+                t = time.perf_counter()
+                if t0: dit('carte affichée en', round(1000 * (t - t0)), 'ms'); t0 = 0
+                else: T.append(1000 * (t - t1))
+                t1 = t
+            time.sleep(.004)
+        return g
+    finally: c.regle(False); q.ferme(); g.ferme(); dit('essai terminé')
+
+def main():
+    m = Menu(); vu = [0, None, 0]; libre = []; dit('jeu trouvé')
+    def ou():
+        ouverte, v = m.carte()
+        if v != vu[1]: vu[1] = v; dit('fenêtres du jeu :', v)
+        if v is None:
+            c = W.DWORD(); KN.GetExitCodeProcess(W.HANDLE(m.j.h), C.byref(c))
+            if c.value != 259: dit('jeu fermé'); return False
+        if not ouverte and v is not None and not libre: libre.append(1)  # déjà ouverte au démarrage : on attend qu'elle soit fermée une fois
+        ouverte = ouverte and bool(libre); h = U.GetForegroundWindow()
+        if vu[2] and (not h or pid(h) != m.pid): dit('le jeu n’est plus au premier plan')
+        vu[2] = ouverte and h and pid(h) == m.pid
+        if not vu[2]: return None
+        r = W.RECT(); o = W.POINT(0, 0); U.GetClientRect(h, C.byref(r)); U.ClientToScreen(h, C.byref(o)); return (o.x, o.y, r.right, r.bottom) if r.right > 300 and r.bottom > 200 else None
+    boucle(ou)
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    if '--lie' in sys.argv: threading.Thread(target=lambda: (sys.stdin.read(), FIN.set()), daemon=True).start()  # la carte s'arrête ou l'interrupteur est coupé
+    try: main()
+    except RuntimeError as e: dit(e)

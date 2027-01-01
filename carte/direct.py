@@ -1,6 +1,6 @@
 """Lit en direct les positions des joueurs dans Grounded 2, en LECTURE SEULE.
 N'ouvre que le processus du jeu, avec le seul droit de lire. N'écrit et n'injecte rien."""
-import ctypes as C, ctypes.wintypes as W, json, math, os, re, struct, sys, time
+import ctypes as C, ctypes.wintypes as W, json, math, os, re, struct, sys, threading, time
 EXE = 'Grounded2Steam-Win64-Shipping.exe'
 K = C.WinDLL('kernel32', use_last_error=True); PS = C.WinDLL('psapi', use_last_error=True)
 K.OpenProcess.restype = W.HANDLE; K.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
@@ -14,6 +14,7 @@ K.Process32FirstW.argtypes = K.Process32NextW.argtypes = [W.HANDLE, C.POINTER(Pr
 O = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reperes.json')))
 P, CL = O['props'], O['classes']
 PERSO = {'': 'max', '_Male02': 'pete', '_Female': 'willow', '_Female02': 'hoops', '_MrBones': 'ossandra'}
+AMORTI = {'FallDamageSmall': .5, 'MealTier1FallDamage': .5, 'MealTier2FallDamage': .5, 'MealTier3FallDamage': .1, 'FallDamageReduction_VeryLarge': .05, 'FallDamageImmunity': 0}
 CLASSE, SUPER = 0x10, 0x40  # UObject::ClassPrivate, UStruct::SuperStruct
 
 class Jeu:
@@ -28,7 +29,7 @@ class Jeu:
         if not s.h: raise RuntimeError('jeu fermé')
         m = (C.c_void_p * 1)(); PS.EnumProcessModulesEx(s.h, m, 8, C.byref(n), 3); s.base = m[0]
         if not s.base: raise RuntimeError('module introuvable')
-        s.gworld = None; s.blocs = 0; s.mots = {}; s.prog = {}; s.tp = 0; s.rang = {}; s.sacs = {}
+        s.gworld = None; s.blocs = 0; s.mots = {}; s.prog = {}; s.tp = 0; s.rang = {}; s.sacs = {}; s.chutes = {}
     def lire(s, a, n):
         b = C.create_string_buffer(n); r = C.c_size_t()
         if not a or a > 0x7fffffffffff or not K.ReadProcessMemory(s.h, a, b, n, C.byref(r)): return None
@@ -108,6 +109,8 @@ class Jeu:
         if b: cles.update(filter(None, (s.nom(t + 16 * i) for i in range(len(b) // 16))))
         t, m = s.tab(pc + Q['KnownCraftingRecipes']); rec = {s.nom(t + 20 * i) for i in range(m if m < 5000 else 0)} - {''}
         s.prog = {'lieux': sorted(lieux), 'cles': sorted(cles), 'recettes': sorted(rec)}
+        if 'UnlockedPTSTravel' in P['SurvivalGameState']:  # tubes S.T.P. débloqués par le groupe
+            t, m = s.tab(gs + P['SurvivalGameState']['UnlockedPTSTravel']); s.prog['tubes'] = sorted({n for n in (s.nom(s.ptr(t + 8 * i) + 0x18) for i in range(m if m < 100 else 0)) if n.startswith('POI_')})
         try: s.prog['quetes'] = s.quetes(gs)
         except Exception as x: s.prog['alerteq'] = str(x)
         try: s.prog['coffres'] = s.coffres(gs)
@@ -151,6 +154,20 @@ class Jeu:
     def compte(s, out, o):
         I = P['Item']; n = s.nom(o + I['ItemDataRowHandle'] + P['DataTableRowHandle']['RowName']) if o else ''; b = s.lire(o + I['StackSize'], 4) if n and n != 'None' else None
         if b: q = struct.unpack('<i', b)[0]; out[n] = out.get(n, 0) + (q if 0 < q < 10000 else 1)
+    def absolu(s, r):  # vraie place d'un composant : ce qui est posé sur une base n'a qu'une place par rapport à elle
+        S = P['SceneComponent']; p = None
+        for _ in range(12):
+            b = s.lire(r + S['RelativeLocation'], 24) if r else None
+            if not b: return None
+            l = struct.unpack('<3d', b)
+            if p is None: p = l
+            else:
+                a, y, q = [math.radians(v) for v in struct.unpack('<3d', s.lire(r + S['RelativeRotation'], 24) or bytes(24))]; e = struct.unpack('<3d', s.lire(r + S['RelativeScale3D'], 24) or struct.pack('<3d', 1, 1, 1))
+                x, u, z = (v * k for v, k in zip(p, e)); ca, sa, cy, sy, cq, sq = math.cos(a), math.sin(a), math.cos(y), math.sin(y), math.cos(q), math.sin(q)
+                p = (x * ca * cy + u * (sq * sa * cy - cq * sy) - z * (cq * sa * cy + sq * sy) + l[0], x * ca * sy + u * (sq * sa * sy + cq * cy) + z * (cy * sq - cq * sa * sy) + l[1], x * sa - u * sq * ca + z * cq * ca + l[2])
+            r = s.ptr(r + S['AttachParent'])
+            if not r: break
+        return p if all(math.isfinite(v) and abs(v) < 1e6 for v in p) else None
     def coffres(s, gs):  # tous les rangements construits que le jeu connaît, avec leur nom et leur place
         t, m = s.tab(s.ptr(gs + P['SurvivalGameState']['BaseManagerComponent']) + P['BaseManagerComponent']['Buildings']); L = []; b = s.lire(t, 8 * m) if m else b''; sb = P['StorageBuilding']
         for (o,) in struct.iter_unpack('<Q', b or b''):
@@ -158,9 +175,9 @@ class Jeu:
             if not k: continue
             if k not in s.rang: s.rang[k] = s.est(o, 'StorageBuilding')
             if not s.rang[k]: continue
-            inv = s.ptr(o + sb['InventoryComponent']); c = s.objets(inv) if inv else {}; r = s.ptr(o + P['Actor']['RootComponent']); v = s.lire(r + P['SceneComponent']['RelativeLocation'], 24) if r else None
+            inv = s.ptr(o + sb['InventoryComponent']); c = s.objets(inv) if inv else {}; v = s.absolu(s.ptr(o + P['Actor']['RootComponent']))
             a, l = s.tab(o + sb['CustomName']); n = (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
-            L.append({'c': re.sub(r'_C$', '', s.nom(k + 0x18)), 'n': n, 'p': [round(x) for x in struct.unpack('<3d', v)] if v else None, 'o': c})
+            L.append({'c': re.sub(r'_C$', '', s.nom(k + 0x18)), 'n': n, 'p': [round(x) for x in v] if v else None, 'o': c})
         return L
     def sac(s, pw):  # sac et équipement d'un joueur
         S = P['SurvivalCharacter']; inv = s.ptr(pw + S['InventoryComponent'])
@@ -169,6 +186,18 @@ class Jeu:
         if e and s.est(e, 'EquipmentComponent'):
             for v in P['EquipmentComponent'].values(): s.compte(out, s.ptr(e + v))
         return out
+    def chute(s, pw, ps):  # de quelle hauteur il tombe sans dégâts, sa monture, et s'il a une araignée à appeler
+        S = P['SurvivalCharacter']; c = s.nom(s.ptr(pw + CLASSE) + 0x18); m = re.fullmatch(r'BP_(\w+?)_Buggy\w*_C', c); f = lambda a: struct.unpack('<f', s.lire(a, 4))[0]
+        v = f(pw + S['TamedMinimumFallDamageVelocity' if m else 'MinimumFallDamageVelocity']); g = f(s.ptr(pw + S['CharMovementComponent']) + P['CharacterMovementComponent']['GravityScale']); r = {}
+        if not m:  # effets qui réduisent les dégâts de chute (repas, breloque) : on accepte alors de perdre 5 points de vie au plus
+            k = 1; t, n = s.tab(s.ptr(pw + S['StatusEffectComponent']) + P['StatusEffectComponent']['StatusEffects'])
+            for i in range(n if n < 200 else 0): k *= AMORTI.get(s.nom(s.ptr(t + 8 * i) + P['StatusEffect']['StatusEffectRowHandle'] + P['DataTableRowHandle']['RowName']), 1)
+            if k < 1: v += 5 / max(1e-3, f(pw + S['FallDamageRatio']) * k)
+        else: r['monte'] = m[1]
+        t, n = s.tab(ps + P['SurvivalPlayerState']['MountQuickSlots'])
+        if any('OrbWeaver' in s.nom(o + P['TamedCreatureData']['PetCharacterData'] + P['DataTableRowHandle']['RowName']) for o in (s.ptr(s.ptr(t + 8 * i) + P['MountQuickSlot']['CurrentMount']) for i in range(n if n < 20 else 0)) if o): r['araignee'] = True
+        if 500 < v < 1e6 and .2 < g < 5: r['chute'] = round(min(v * v / 1960 / g, 30000))
+        return r
     def monde(s):
         cible = s.ptr(s.base + CL['World'])
         if s.gworld:
@@ -239,6 +268,10 @@ class Jeu:
                         if time.time() - s.sacs.get(pw, (0,))[0] > 1: s.sacs[pw] = (time.time(), s.sac(pw))
                         if s.sacs[pw][1]: j['sac'] = s.sacs[pw][1]
                     except Exception: pass
+                    try:
+                        if time.time() - s.chutes.get(ps, (0,))[0] > 1: s.chutes[ps] = (time.time(), s.chute(pw, ps))
+                        j.update(s.chutes[ps][1])
+                    except Exception: pass
                     try:  # niveau des cinq omni-outils
                         Z = P['SurvivalPlayerCharacter_Omni']; b = s.lire(s.ptr(pw + Z['OmniToolComponent']) + Z['Tiers'], 20); v = struct.unpack('<5i', b)
                         if all(0 <= x <= 9 for x in v): j['omni'] = v
@@ -261,13 +294,17 @@ class Jeu:
 if __name__ == '__main__':
     # Une ligne JSON par seconde environ, tant que le serveur de la carte écoute.
     sys.stdout.reconfigure(encoding='utf-8'); j = None
+    moi = ['--moi' in sys.argv]; reveil = threading.Event()  # --moi : seulement le nom, pour le petit client ; « tout » ou « nom » sur l'entrée change d'avis en route
+    def ordres():
+        for l in sys.stdin: moi[0] = l.strip() != 'tout'; reveil.set()
+    if moi[0]: threading.Thread(target=ordres, daemon=True).start()
     while True:
         try:
-            j = j or Jeu(); e = {'joueurs': [], 'moi': j.moi()} if '--moi' in sys.argv else j.etat()  # --moi : seulement le nom, pour le petit client
+            j = j or Jeu(); e = {'joueurs': [], 'moi': j.moi()} if moi[0] else j.etat()
             if not e['joueurs'] and not e.get('moi') and not j.monde(): raise RuntimeError('monde introuvable')
         except Exception as x:
             if j and j.h: K.CloseHandle(W.HANDLE(j.h))
             j = None; e = {'joueurs': [], 'info': str(x)}
         try: print(json.dumps(e), flush=True)
         except OSError: break
-        time.sleep(0.25 if e['joueurs'] else 5)
+        reveil.wait(0.25 if e['joueurs'] else 5); reveil.clear()

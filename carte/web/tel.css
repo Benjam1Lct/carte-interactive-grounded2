@@ -4,7 +4,7 @@
 body.tel.tel.tel{
   --hb:calc(58px + env(safe-area-inset-bottom));--hm:56dvh;--g8:calc(var(--g,0px) + 8px);--cadre:linear-gradient(135deg,#d3d4d2,#b4b5b3 45%,#8d8f8e);
   font-size:18px;
-  canvas#c,canvas#trace{height:calc(100% - var(--s,0px))}
+  canvas#c{height:calc(100% - var(--s,0px))}
   #marques{bottom:var(--s,0)}
   #plier,#outils [data-z]{display:none}
 
