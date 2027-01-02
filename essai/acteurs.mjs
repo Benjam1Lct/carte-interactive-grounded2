@@ -29,7 +29,8 @@ for(const [f,i] of c.fichiers){
   for(const e of p.exports){const cl=ref(e.cls);if(!cl)continue;let nat,g=null;
     if(cl.natif){if(!NAT.test(cl.nom))continue;nat=cl.nom}else{if(!cl.paquet||/StaticMesh|^BPP_/.test(cl.nom))continue;g=cl.paquet;try{nat=classeBP(g)?.natif}catch{continue}if(!nat||/Component$/.test(nat)||!est(nat,'Actor'))continue}
     if(nat==='ItemSpawnManager')continue;let o={},er;const t0=Date.now();try{o=lireObjet(p,e)}catch(x){er=x.message;o=x.o||{}}
-    const root=o.RootComponent>0?o.RootComponent-1:enf.get(e.i)?.find(q=>est(q.classe.nom,'SceneComponent'))?.i;
+    const nomme=er&&enf.get(e.i)?.find(q=>q.nom==='RootComponent'&&est(q.classe.nom,'SceneComponent'));// lecture interrompue avant sa racine : on la prend par son nom, sinon l'acteur tomberait à 0, 0, 0
+    const root=nomme?nomme.i:o.RootComponent>0?o.RootComponent-1:enf.get(e.i)?.find(q=>est(q.classe.nom,'SceneComponent'))?.i;
     const pos=root===undefined?null:absolu(root).slice(9).map(x=>Math.round(x));const x={f:f.split('/').pop().slice(0,-5),i:e.i,nom:e.nom,g,nat,pos};if(er)x.err=er;if(Date.now()-t0>300)console.log('lent',e.nom,Date.now()-t0);
     if(nat==='Encounter'){x.sp=(o.SpawnList||[]).map(s=>[s.ActorToSpawn,s.SpawnCount]);x.cond=o.GlobalVariableConditionalGroup?.GlobalVariableConditionals?.length||0;x.orc=o.IsOrc?1:0;x.act=o.StartActivated;x.r=o.Radius}
     else if(nat==='GameZoneVolume'){x.zone=o.ZoneData?.RowName;const br=o.BrushComponent>0?absolu(o.BrushComponent-1):null;x.m=br;

@@ -6,7 +6,7 @@ const mul4=(a,b)=>{const r=new Float64Array(16);for(let c=0;c<4;c++)for(let l=0;
 export async function creerPlat(toile,base='donnees/'){
   // dans le jeu, le dessin passe aussi sous le panneau de gauche : une toile à part, plus large que la zone où l'on clique
   const JEU=/[?&]jeu\b/.test(location.search);let feuille=toile,largD=8,hautD=8,bord=0;if(JEU){document.querySelector('canvas.fond')?.remove();feuille=document.createElement('canvas');feuille.className='fond';toile.before(feuille)}
-  const x=feuille.getContext('2d',{alpha:false});if(!x)throw Error('dessin impossible');
+  const x=feuille.getContext('2d',{alpha:false,willReadFrequently:JEU});if(!x)throw Error('dessin impossible');
   const lire=async n=>{const r=await fetch(base+n);if(!r.ok)throw Error(n+' introuvable');return r},[W,solB]=await Promise.all([lire('leger.json').then(r=>r.json()),lire('leger.bin').then(r=>r.arrayBuffer()).then(b=>new Uint8Array(b))]),H=W.sol,pasH=W.pas||1;
   const lim=[1e9,1e9,-1e9,-1e9];for(const s of H){s.w=(s.n-1)*100;lim[0]=Math.min(lim[0],s.m[9]);lim[1]=Math.min(lim[1],s.m[10]);lim[2]=Math.max(lim[2],s.m[9]+s.w);lim[3]=Math.max(lim[3],s.m[10]+s.w)}
   const altitude=(x,y)=>{let r=null;for(const s of H){const u=(x-s.m[9])/100,v=(y-s.m[10])/100;if(u<0||v<0||u>=s.n-1||v>=s.n-1)continue;const nn=(s.n-1)/pasH+1|0,k=s.o+2*((v/pasH|0)*nn+(u/pasH|0)),z=(solB[k]|solB[k+1]<<8)*.78125-25600+s.m[11];if(r===null||z>r)r=z}return r};
@@ -23,18 +23,46 @@ export async function creerPlat(toile,base='donnees/'){
   // --- points : chaque pastille est préparée une fois, puis recopiée
   let atl=null,gA=[1,1],couls=new Float32Array(48),F=new Float32Array(0),nP=0;const past=new Map();
   const atlas=(i,grille,c)=>{atl=i;gA=grille;couls=c;past.clear()},points=(f,n)=>{F=f.slice(0,7*n);nP=n;aff=true},rgb=c=>`rgb(${c.map(v=>Math.round(v*255)).join()})`;
-  function pastille(ico,fait,t,fond){const k=ico+'|'+fait+'|'+t+'|'+fond;let c=past.get(k);if(c)return c;if(past.size>1500)past.clear();c=document.createElement('canvas');c.width=c.height=t;const y=c.getContext('2d'),q=atl.width/gA[0],sx=ico%gA[0]*q,sy=Math.floor(ico/gA[0])*q;y.imageSmoothingQuality='high';
+  function pastille(ico,fait,t,fond){const k=ico+'|'+fait+'|'+t+'|'+fond;let c=past.get(k);if(c)return c;if(past.size>1500)past.clear();c=document.createElement('canvas');c.width=c.height=t;const y=c.getContext('2d',{willReadFrequently:JEU}),q=atl.width/gA[0],sx=ico%gA[0]*q,sy=Math.floor(ico/gA[0])*q;y.imageSmoothingQuality='high';
     if(fond>0){const r=t/2;y.fillStyle=rgb([couls[3*fond],couls[3*fond+1],couls[3*fond+2]]);y.beginPath();y.arc(r,r,r*.97,0,7);y.fill();y.fillStyle=rgb([.06,.08,.03]);y.beginPath();y.arc(r,r,r*.845,0,7);y.fill();y.beginPath();y.arc(r,r,r*.97,0,7);y.clip();const l=t/1.32;y.drawImage(atl,sx,sy,q,q,(t-l)/2,(t-l)/2,l,l)}else y.drawImage(atl,sx,sy,q,q,0,0,t,t);
     if(fait){const d=y.getImageData(0,0,t,t),b=d.data;for(let i=0;i<b.length;i+=4){const m=(b[i]*.3+b[i+1]*.6+b[i+2]*.1)*.75;for(let j=0;j<3;j++)b[i+j]=(m+b[i+j]*.25)*.75;b[i+3]*=.55}y.putImageData(d,0,0)}past.set(k,c);return c}
   function dessinPoints(Lw,Lh){if(!atl)return;for(let i=0;i<nP;i++){const o=7*i,X=F[o],Y=F[o+1],Z=F[o+2],w=vp[3]*X+vp[7]*Y+vp[11]*Z+vp[15];if(w<=0)continue;const t=Math.max(1,Math.round(F[o+5]*ech)),fd=F[o+6];let px=((vp[0]*X+vp[4]*Y+vp[8]*Z+vp[12])/w+1)/2*Lw,py=(1-(vp[1]*X+vp[5]*Y+vp[9]*Z+vp[13])/w)/2*Lh;if(fd<0){px+=.55*-fd*ech;py+=.42*-fd*ech}if(px<-t-bord||py<-t||px>Lw+t||py>Lh+t)continue;x.drawImage(pastille(F[o+3],F[o+4]===1,t,fd),Math.round(px-t/2),Math.round(py-t/2))}}
+  // --- dans le menu du jeu, c'est le processeur qui dessine : la puce graphique est prise par le jeu, et nos images attendraient leur tour derrière les siennes.
+  // Le sol est tourné une fois pour toutes dans le sens de la vue, puis préparé par carreaux à l'échelle exacte : glisser la carte ne fait que recopier des carreaux.
+  const TU=256,toileP=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d',{willReadFrequently:true})]},sens=new Map();let carr=new Map(),sigF='',libres=[];
+  // les versions d'un lieu (images du jeu et tracé des régions réunis), tournées de q quarts de tour
+  function versions(n,q){const L=img[n];if(!L)return null;const Rg=reg.regions===false?null:img[n+'_regions'],c=n+'|'+q,s=L.map(l=>l[0]).join()+'|'+(Rg?Rg.map(l=>l[0]).join():''),d=sens.get(c);if(d?.s===s)return d.L;
+    const R=L.filter(l=>l[0]>=256).map(([t,i])=>{const a=d?.L.find(r=>r[0]===t&&r[2]===(Rg?Rg[0][0]:0));if(a)return a;const[k,y]=toileP(t,t);y.imageSmoothingEnabled=false;y.translate(t/2,t/2);y.rotate(q*Math.PI/2);y.translate(-t/2,-t/2);y.drawImage(i,0,0);y.imageSmoothingEnabled=true;y.imageSmoothingQuality='low';if(Rg)y.drawImage((Rg.find(r=>r[0]===t)||Rg[0])[1],0,0,t,t);return[t,k,Rg?Rg[0][0]:0]});sens.set(c,{s,L:R});return R}
+  // dessine le sol dans y ; o : place du point (0, 0) de la carte, u et v : ce que valent ses deux axes à l'écran ; w x h : la place à remplir
+  function sol(y,o,u,v,w,h,vite){const k=Math.hypot(...u),K=k*k,inv=(X,Y)=>[((X-o[0])*u[0]+(Y-o[1])*u[1])/K,((X-o[0])*v[0]+(Y-o[1])*v[1])/K],C4=[inv(0,0),inv(w,0),inv(0,h),inv(w,h)],mi=[0,1].map(i=>Math.min(...C4.map(p=>p[i]))),ma=[0,1].map(i=>Math.max(...C4.map(p=>p[i]))),de=(a,b)=>[o[0]+u[0]*a+v[0]*b,o[1]+u[1]*a+v[1]*b];
+    y.setTransform(1,0,0,1,0,0);y.fillStyle=rgb([.035,.115,.185]);y.fillRect(0,0,w,h);
+    y.strokeStyle=rgb([.084,.231,.331]);y.lineWidth=Math.max(1,ech*.8);y.beginPath();for(const s of[0,1])for(let i=Math.ceil(mi[s]/1e4);i<=ma[s]/1e4;i++){const g=i*1e4,[A,B]=s?[de(mi[0],g),de(ma[0],g)]:[de(g,mi[1]),de(g,ma[1])];y.moveTo(...A);y.lineTo(...B)}y.stroke();
+    const an=Math.atan2(u[1],u[0])/(Math.PI/2),q=Math.round(an),droit=Math.abs(an-q)<.002;y.imageSmoothingEnabled=true;y.imageSmoothingQuality='low';
+    for(const[n,X,Y,t]of PL){if(X>ma[0]||X+t<mi[0]||Y>ma[1]||Y+t<mi[1])continue;const L=versions(n,droit?(q+4)%4:0);if(!L)continue;const e=k*t,i=[...L].reverse().find(l=>l[0]>=e*(vite&&!droit?.45:.9))||L[0],z=e/i[0],m=de(X+t/2,Y+t/2);
+      if(droit)y.setTransform(z,0,0,z,m[0]-e/2,m[1]-e/2);else{const g=k/i[0]*t;y.setTransform(u[0]/k*g,u[1]/k*g,v[0]/k*g,v[1]/k*g,...de(X,Y))}
+      // seulement la partie visible
+      if(droit){const a=Math.max(0,Math.floor((e/2-m[0])/z)-1),b=Math.max(0,Math.floor((e/2-m[1])/z)-1),c=Math.min(i[0],Math.ceil((w-m[0]+e/2)/z)+1),d=Math.min(i[0],Math.ceil((h-m[1]+e/2)/z)+1);if(c>a&&d>b)y.drawImage(i[1],a,b,c-a,d-b,a,b,c-a,d-b)}else y.drawImage(i[1],0,0)}}
+  // le cadre du menu, étiré comme le fait le jeu : quatre bandes préparées une fois (une image posée sur tout l'écran ralentirait chaque déplacement)
+  let cadre=null,bandes=[],tCadre='';if(JEU){const i=new Image();i.onload=()=>{cadre=i;aff=true};i.src='jeu/frame.png'}
+  function dessinCadre(W,H){if(!cadre)return;const s=W+'x'+H;if(s!==tCadre){tCadre=s;const u=Math.min(W/1920,H/1080),[l,r,h,b]=[250,270,290,154].map(v=>Math.round(v*u)),X=[0,l,W-r,W],Y=[0,h,H-b,H],A=[0,250,754,1024],B=[0,290,870,1024];bandes=[[0,0,W,h],[0,H-b,W,b],[0,h,l,H-b-h],[W-r,h,r,H-b-h]].map(([x0,y0,w,g])=>{const[k,y]=toileP(w,g);y.imageSmoothingQuality='high';y.translate(-x0,-y0);for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(i!==1||j!==1)y.drawImage(cadre,A[i],B[j],A[i+1]-A[i],B[j+1]-B[j],X[i],Y[j],X[i+1]-X[i],Y[j+1]-Y[j]);return[k,x0,y0]})}
+    x.setTransform(1,0,0,1,0,0);for(const[k,a,b]of bandes)x.drawImage(k,a,b)}
+  function fondJeu(Lw,Lh){const c=cam.c,P=(a,b)=>{const q=proj([a,b,0]);return q?[q[0]*Lw/toile.clientWidth,q[1]*Lh/toile.clientHeight]:[0,0]},p=P(c[0],c[1]),D=cam.d*.1,u=P(c[0]+D,c[1]).map((v,k)=>(v-p[k])/D),v=P(c[0],c[1]+D).map((q,k)=>(q-p[k])/D),W=Lw+bord,k=Math.hypot(...u),o=[0,1].map(i=>Math.round(p[i]-u[i]*c[0]-v[i]*c[1]+(i?0:bord)));
+    const R=Math.hypot(W,Lh)/k;for(const[n,X,Y,t]of PL){if(X>c[0]+R||X+t<c[0]-R||Y>c[1]+R||Y+t<c[1]-R)continue;charger(n,4096);charger(n+'_regions',2048);if(net>2048&&img[n]?.[0][0]>=2048)charger(n,4096,true)}
+    const sg=[...u,...v].map(q=>Math.round(q*3e6)).join()+'|'+reg.regions+'|'+PL.map(([n])=>[n,n+'_regions'].map(m=>img[m]?.[0][0])).join()+'|'+ech,bouge=sg!==sigF;if(bouge){sigF=sg;libres.push(...carr.values());carr.clear();aff=true;return sol(x,o,u,v,W,Lh,true)}// on zoome ou on tourne : d'un seul coup
+    const a=Math.floor(-o[0]/TU),b=Math.floor(-o[1]/TU),A=Math.floor((W-1-o[0])/TU),B=Math.floor((Lh-1-o[1])/TU),t0=performance.now();let manque=false;
+    for(let i=a;i<=A;i++)for(let j=b;j<=B;j++){const c=i+','+j;if(carr.has(c))continue;if(performance.now()-t0>9){manque=true;break}const t=libres.pop()||toileP(TU,TU);sol(t[1],[o[0]-o[0]-i*TU,-j*TU],u,v,TU,TU);carr.set(c,t)}
+    if(manque){aff=true;return sol(x,o,u,v,W,Lh,true)}
+    x.setTransform(1,0,0,1,0,0);for(const[c,t]of carr){const[i,j]=c.split(',');if(i<a-3||i>A+3||j<b-3||j>B+3){carr.delete(c);libres.push(t);continue}if(i<a||i>A||j<b||j>B)continue;x.drawImage(t[0],i*TU+o[0],j*TU+o[1])}if(libres.length>80)libres.length=80}
   function peindre(){aff=false;ech=Math.min(devicePixelRatio,2);const Lw=Math.max(8,Math.round(toile.clientWidth*ech)),Lh=Math.max(8,Math.round(toile.clientHeight*ech));bord=JEU?Math.round(toile.offsetLeft*ech):0;largD=Lw;hautD=Lh;if(feuille.width!==Lw+bord||feuille.height!==Lh){feuille.width=Lw+bord;feuille.height=Lh}matrices();
-    x.setTransform(1,0,0,1,0,0);x.fillStyle=rgb(JEU?[.035,.115,.185]:[.075,.095,.06]);x.fillRect(0,0,Lw+bord,Lh);x.setTransform(1,0,0,1,bord,0);
+    if(JEU)fondJeu(Lw,Lh);else{
+    x.setTransform(1,0,0,1,0,0);x.fillStyle=rgb([.075,.095,.06]);x.fillRect(0,0,Lw+bord,Lh);x.setTransform(1,0,0,1,bord,0);
     // vue de dessus : le sol est une simple image tournée et agrandie
     const c=cam.c,P=(a,b)=>{const q=proj([a,b,0]);return q?[q[0]*Lw/toile.clientWidth,q[1]*Lh/toile.clientHeight]:[0,0]},o=P(c[0],c[1]),D=cam.d*.1,u=P(c[0]+D,c[1]).map((v,k)=>(v-o[k])/D),v=P(c[0],c[1]+D).map((q,k)=>(q-o[k])/D),k=Math.hypot(...u),de=(a,b)=>[o[0]+u[0]*(a-c[0])+v[0]*(b-c[1]),o[1]+u[1]*(a-c[0])+v[1]*(b-c[1])],R=Math.hypot(Lw+2*bord,Lh)/2/k;
     x.strokeStyle=rgb([.146,.189,.105]);x.lineWidth=Math.max(1,ech*.8);x.beginPath();for(const s of[0,1])for(let i=Math.ceil((c[s]-R)/1e4);i<=(c[s]+R)/1e4;i++){const g=i*1e4,[A,B]=s?[de(c[0]-R,g),de(c[0]+R,g)]:[de(g,c[1]-R),de(g,c[1]+R)];x.moveTo(...A);x.lineTo(...B)}x.stroke();
     x.imageSmoothingEnabled=true;x.imageSmoothingQuality='medium';for(const[n,X,Y,t]of PL){if(X>c[0]+R||X+t<c[0]-R||Y>c[1]+R||Y+t<c[1]-R)continue;charger(n,4096);charger(n+'_regions',2048);const q=de(X,Y);x.setTransform(u[0]*t,u[1]*t,v[0]*t,v[1]*t,q[0]+bord,q[1]);
       for(const m of reg.regions===false?[n]:[n,n+'_regions']){const L=img[m];if(!L)continue;const e=k*t;if(m===n&&net>2048&&e>2300&&L[0][0]>=2048)charger(n,4096,true);const i=[...L].reverse().find(l=>l[0]>=e*.9)||L[0];x.drawImage(i[1],0,0,1,1)}}
-    x.setTransform(1,0,0,1,bord,0);dessinPoints(Lw,Lh);for(const f of abonnes)f()}
+    }
+    x.setTransform(1,0,0,1,bord,0);dessinPoints(Lw,Lh);if(JEU)dessinCadre(Lw+bord,Lh);for(const f of abonnes)f()}
   let dernier=0,lgr='';const lisse=t=>{requestAnimationFrame(lisse);if(t-dernier<1000/reg.cadence-3||reg.pause)return;const dt=Math.min(.05,(t-dernier)/1000),k=1-Math.exp(-dt*11);dernier=t;let m=!vp;
     for(const n of['d','a','e']){const q=cible[n]-cam[n];if(Math.abs(q)>(n==='d'?cam.d*.0005:.0004)){cam[n]+=q*k;m=true}else if(q){cam[n]=cible[n];m=true}}for(let i=0;i<3;i++){const q=cible.c[i]-cam.c[i];if(Math.abs(q)>cam.d*.0003){cam.c[i]+=q*k;m=true}else if(q){cam.c[i]=cible.c[i];m=true}}
     const s=cam.c.join()+'|'+cam.d+'|'+cam.a+'|'+toile.clientWidth+'x'+toile.clientHeight+'|'+toile.offsetLeft;if(s!==lgr){lgr=s;m=true}if(m||aff){if(m){temps.push(dt);if(temps.length>120)temps.shift()}peindre()}};

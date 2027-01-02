@@ -3,7 +3,7 @@ Le jeu est seulement LU (quelle fenêtre est ouverte). Aucune touche, aucun clic
 Le clavier reste au jeu, sauf pendant qu'on écrit dans un champ de la carte : les lettres vont alors au champ (classe Clavier).
 Lancé par la carte quand « Carte dans le jeu » est activé (Réglages) ; s'arrête avec elle, ou avec le jeu.
 La carte est une image posée comme le guide : le jeu en vrai plein écran plante (DLSS) dès qu'une vraie fenêtre l'en fait sortir."""
-import base64, collections, ctypes as C, ctypes.wintypes as W, json, os, re, socket, struct, subprocess, sys, threading, time, unicodedata, urllib.request, uuid
+import base64, collections, ctypes as C, ctypes.wintypes as W, json, math, os, re, socket, struct, subprocess, sys, threading, time, unicodedata, urllib.request, uuid
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, ICI)
 import direct as D
 U = C.WinDLL('user32', use_last_error=True); G = C.WinDLL('gdi32'); KN = C.WinDLL('kernel32'); P = D.P
@@ -91,12 +91,14 @@ class Menu:  # quelle fenêtre du jeu est ouverte, et sur quel onglet
 
 sig(KN.CreateToolhelp32Snapshot, C.c_void_p, W.DWORD, W.DWORD); sig(KN.Process32FirstW, W.BOOL, C.c_void_p, C.c_void_p); sig(KN.Process32NextW, W.BOOL, C.c_void_p, C.c_void_p); sig(KN.CloseHandle, W.BOOL, C.c_void_p)
 sig(KN.OpenProcess, C.c_void_p, W.DWORD, W.BOOL, W.DWORD); sig(KN.SetPriorityClass, W.BOOL, C.c_void_p, W.DWORD); sig(G.D3DKMTSetProcessSchedulingPriorityClass, C.c_long, C.c_void_p, C.c_int)
-class Page:  # notre carte dans un Edge SANS fenêtre : rien à activer, rien qui puisse faire sortir le jeu du plein écran
+class Page:
+    """Notre carte dans un Edge SANS fenêtre : rien à activer, rien qui puisse faire sortir le jeu du plein écran.
+    La page est assemblée par le processeur (--disable-gpu-compositing, et web/plat.js) : par la carte graphique, prise par le jeu, chaque image attendait son tour derrière les siennes (mesuré : trous de 90 à 600 ms)."""
     def __init__(s, url, w, h, ech=1):
         exe = next(p for p in (os.path.join(os.environ.get(v, ''), r'Microsoft\Edge\Application\msedge.exe') for v in ('ProgramFiles(x86)', 'ProgramFiles')) if os.path.exists(p))
         dos = os.path.join(ICI, 'donnees-navigateur'); port = os.path.join(dos, 'DevToolsActivePort')
         if os.path.exists(port): os.remove(port)
-        s.p = subprocess.Popen([exe, '--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dos, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--mute-audio', '--hide-scrollbars', f'--force-device-scale-factor={ech}', f'--window-size={round(w / ech)},{round(h / ech)}', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        s.p = subprocess.Popen([exe, '--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dos, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--mute-audio', '--hide-scrollbars', '--disable-gpu-compositing', f'--force-device-scale-factor={ech}', f'--window-size={math.ceil(w / ech)},{math.ceil(h / ech)}', 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
         s.n = 0; s.brut = None; s.neuf = threading.Event(); s.num = 0; s.mort = False; s.ecrit = s.laisse = False; s.rep = {}; s.v = threading.Lock(); s.on = False
         try:
             fin = time.time() + 20; t = None
@@ -111,7 +113,7 @@ class Page:  # notre carte dans un Edge SANS fenêtre : rien à activer, rien qu
             s.k.settimeout(None); threading.Thread(target=s.ecoute, daemon=True).start()
             s.dit('Page.enable'); s.dit('Runtime.enable'); s.dit('Runtime.addBinding', name='ecritDansJeu'); s.taille(w, h, ech); s.dit('Emulation.setFocusEmulationEnabled', enabled=True); s.dit('Page.navigate', url=url)
         except BaseException: s.ferme(); raise
-    def taille(s, w, h, ech): s.w, s.h, s.ech = w, h, ech; i = s.demande('Browser.getWindowForTarget'); i and s.demande('Browser.setWindowBounds', windowId=i['windowId'], bounds={'width': round(w / ech), 'height': round(h / ech)}); s.dit('Emulation.setDeviceMetricsOverride', width=round(w / ech), height=round(h / ech), deviceScaleFactor=ech, mobile=False)
+    def taille(s, w, h, ech): s.w, s.h, s.ech = w, h, ech; i = s.demande('Browser.getWindowForTarget'); i and s.demande('Browser.setWindowBounds', windowId=i['windowId'], bounds={'width': math.ceil(w / ech), 'height': math.ceil(h / ech)}); s.dit('Emulation.setDeviceMetricsOverride', width=math.ceil(w / ech), height=math.ceil(h / ech), deviceScaleFactor=ech, mobile=False)
     def dit(s, m, **p):
         with s.v:
             s.n += 1; b = json.dumps({'id': s.n, 'method': m, 'params': p}).encode(); n = len(b); q = os.urandom(4)
@@ -160,7 +162,7 @@ class Page:  # notre carte dans un Edge SANS fenêtre : rien à activer, rien qu
     def nettete(s, oui):  # en mouvement, des images plus légères donc plus nombreuses ; à l'arrêt, la pleine qualité
         if oui == s.net: return
         if s.net is not None: s.dit('Page.stopScreencast')
-        s.net = oui; s.dit('Page.startScreencast', format='jpeg', quality=90 if oui else 68, maxWidth=s.w, maxHeight=s.h)
+        s.net = oui; s.dit('Page.startScreencast', format='jpeg', quality=90 if oui else 68, maxWidth=s.w + 4, maxHeight=s.h + 4)  # l'échelle de Windows peut donner un ou deux points de trop : ils sont coupés au décodage
     def cache(s): s.on = False; s.ecrit = False; s.dit('Runtime.evaluate', expression='document.activeElement?.blur()'); s.dit('Page.stopScreencast'); s.dit('Page.setWebLifecycleState', state='frozen')  # ne consomme presque plus rien
     def souris(s, t, x, y, b='none', bs=0, **p): s.dit('Input.dispatchMouseEvent', type=t, x=x / s.ech, y=y / s.ech, button=b, buttons=bs, **p)
     def touche(s, t):  # une lettre, ou une touche d'édition
@@ -214,8 +216,8 @@ def decode_jpg(jpg, w, h, bits):
     if not hasattr(LOC, 'f'): OLE.CoInitializeEx(None, 0); f = V(); OLE.CoCreateInstance(guid('cacaf262-9370-4615-a13b-9f5539da4c0a'), None, 1, guid('ec5ec8a9-c395-4314-9c77-54d7a935ff70'), C.byref(f)); LOC.f = f
     st = V(SW.SHCreateMemStream(jpg, len(jpg))); d = V(); i = V(); c = V(); a, b = W.UINT(), W.UINT()
     try:
-        if com(LOC.f, 4, st, None, W.DWORD(0), C.byref(d)) or com(d, 13, W.UINT(0), C.byref(i)) or com(i, 3, C.byref(a), C.byref(b)) or (a.value, b.value) != (w, h): return False
-        return com(LOC.f, 10, C.byref(c)) == 0 and com(c, 8, i, BGRA, C.c_int(0), None, C.c_double(0), C.c_int(0)) == 0 and com(c, 7, None, W.UINT(4 * w), W.UINT(4 * w * h), bits) == 0
+        if com(LOC.f, 4, st, None, W.DWORD(0), C.byref(d)) or com(d, 13, W.UINT(0), C.byref(i)) or com(i, 3, C.byref(a), C.byref(b)) or not (w <= a.value <= w + 4 and h <= b.value <= h + 4): return False
+        return com(LOC.f, 10, C.byref(c)) == 0 and com(c, 8, i, BGRA, C.c_int(0), None, C.c_double(0), C.c_int(0)) == 0 and com(c, 7, C.byref((C.c_int * 4)(0, 0, w, h)), W.UINT(4 * w), W.UINT(4 * w * h), bits) == 0
     finally: libere(c, i, d, st)
 class Calque:  # même sorte de fenêtre que le guide : un calque posé sur l'écran, que ni la souris ni le clavier ne peuvent toucher
     def __init__(s, page):
@@ -463,7 +465,7 @@ def boucle(ou, lit=lambda: None, perso=lambda: None):  # lit() -> ce que le menu
     finally: c.regle(False); k.ferme(); q.ferme(); g.ferme(); dit('essai terminé')
 
 def main():
-    m = Menu(); vu = [0, None, 0]; libre = []; dit('jeu trouvé')
+    m = Menu(); vu = [0, None, 0]; libre = []; ov = D.Overlay(m.j.h); dit('jeu trouvé')
     def ou():
         ouverte, v = m.carte()
         if v != vu[1]: vu[1] = v; dit('fenêtres du jeu :', v)
@@ -475,6 +477,7 @@ def main():
         if vu[2] and (not h or pid(h) != m.pid): dit('le jeu n’est plus au premier plan')
         vu[2] = ouverte and h and pid(h) == m.pid
         if not vu[2]: return ('haut' if v[1] else 'bas') if v and h and pid(h) == m.pid else None
+        if ov.ouvert(): return None  # l'overlay Steam est devant : la carte revient quand il se ferme
         r = W.RECT(); o = W.POINT(0, 0); U.GetClientRect(h, C.byref(r)); U.ClientToScreen(h, C.byref(o)); return (o.x, o.y, r.right, r.bottom) if r.right > 300 and r.bottom > 200 else None
     boucle(ou, m.jauges, m.perso)
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 // Recettes, onglets de l'établi et objets du jeu, en français -> carte/donnees/recettes.json + objets.png (icônes)
 import{c,ouvre,schema,json,fs}from'./commun.mjs';import{lireObjet,defauts}from'./classes.mjs';import{table}from'./tables.mjs';import{lireTexture}from'./texture.mjs';import{rgba,reduit,png}from'./image.mjs';
 const SORT=new URL(process.env.CARTE_DON||'../carte/donnees/',import.meta.url),base=x=>x&&!/^None/.test(x)?x.split('.')[0]:null;
-import{Lecteur}from'./proprietes.mjs';import{bestiaire,NOMS,ICO}from'./bestiaire.mjs';
+import{Lecteur}from'./proprietes.mjs';import{bestiaire,NOMS,ICO}from'./bestiaire.mjs';import{armes}from'./armes.mjs';
 const TX=json('sortie/textes.json'),TB={0:'game/gui',1:'game/gui',2:'game/items',22:'game/buildings',29:'game/techtree'},tx=s=>s?.StringID>=0?TX[TB[s.StringTableID]]?.[s.StringID]?.replace(/<[^>]*>/g,'').replace(/\r/g,'').trim()||null:null;
 const IT=table('/Game/Blueprints/Items/Table_AllItems').L,R=table('/Game/Blueprints/Items/Table_CraftingRecipes').L,BT=table('/Game/Blueprints/Items/Table_AllBuildings').L;
 // ---- icônes
@@ -54,6 +54,6 @@ const nommes=[...new Set([...CDL].filter(([k])=>/Named/i.test(k)).map(([,v])=>pr
 let four=null;{const v=table('/Game/Blueprints/Items/Table_BuildingRecipes').L.get('Smelter');if(v)four={k:'Smelter',nom:TX['game/buildings'][213],q:v.Requirements.map(r=>[r.Item?.RowName,r.ItemCount]),d:deb.get('smelter')||[]}}
 console.log(JSON.stringify({boss,nommes,four}));
 const N=32,H=Math.ceil(cell.length/N),I={w:N*64,h:H*64,d:Buffer.alloc(N*H*64*64*4)};cell.forEach((i,k)=>{const X=k%N*64+(64-i.w>>1),Y=(k/N|0)*64+(64-i.h>>1);for(let y=0;y<i.h;y++)i.d.copy(I.d,4*((Y+y)*I.w+X),4*y*i.w,4*(y+1)*i.w)});
-fs.writeFileSync(new URL('objets.png',SORT),png(I));fs.writeFileSync(new URL('recettes.json',SORT),JSON.stringify({atlas:[N,H],objets,onglets,bat,recettes,omni,noms,boss,nommes,four,faib,deg}));
+fs.writeFileSync(new URL('objets.png',SORT),png(I));fs.writeFileSync(new URL('recettes.json',SORT),JSON.stringify({atlas:[N,H],armes:armes(IT,[...IT.keys()].filter(k=>/Un(iq|qi)ue|^Popsickle$/.test(k)&&objets[k])),objets,onglets,bat,recettes,omni,noms,boss,nommes,four,faib,deg}));
 console.log(JSON.stringify(omni).slice(0,3500),'sans image',Object.values(objets).filter(o=>o[1]<0).length);console.log('objets',Object.keys(objets).length,'icônes',cell.length,'recettes',recettes.length,'stations inconnues',[...inconnu],'coffres',Object.keys(bat).filter(k=>/Storage/.test(k)).map(k=>k+'='+bat[k]).join(', '));
 if(process.env.DETAIL){for(const o of onglets)console.log(o.nom,o.ico,o.sous.map(s=>s[1]+' '+recettes.filter(r=>r.c===s[0]||r.c.startsWith(s[0]+'.')).length).join(', '));console.log('hors onglet',recettes.filter(r=>!onglets.some(o=>o.t!==P&&(r.c===o.t||r.c.startsWith(o.t+'.')))).map(r=>r.k[0]+' '+r.c));const st={};for(const r of recettes)st[r.st]=(st[r.st]||0)+1;console.log(st,STA)}

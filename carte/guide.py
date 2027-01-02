@@ -3,7 +3,7 @@ Le jeu est seulement LU (position de la caméra). Rien n'est écrit, injecté ni
 Repères sans chemin, autant qu'on veut : {"poses":[{"b":[x,y,z],"nom":"..."}],"coul":n}. Arrêt du chemin seul : {"stop":1}.
 Entrée (une ligne JSON par ordre) : {"pts":[[x,y,z],...],"but":[x,y,z],"nom":"...","betes":[créatures à suivre]}. Fin de l'entrée = arrêt.
 Sortie : {"recalcul":[x,y,z]} quand le joueur s'écarte du chemin, {"fini":1} quand il est arrivé puis reparti."""
-import collections, ctypes as C, ctypes.wintypes as W, json, math, os, struct, sys, threading, time
+import base64, collections, ctypes as C, ctypes.wintypes as W, json, math, os, struct, sys, threading, time, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import direct as D
 U = C.WinDLL('user32', use_last_error=True); G = C.WinDLL('gdi32'); GP = C.WinDLL('gdiplus'); DW = C.WinDLL('dwmapi'); KN = C.WinDLL('kernel32')
@@ -31,7 +31,7 @@ class Dessin:  # image transparente + tracés lissés ; retient la zone touchée
     def __init__(s, w, h):
         s.w, s.h = w, h; s.dc = G.CreateCompatibleDC(None); bi = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0); s.bits = V()
         s.bm = G.CreateDIBSection(s.dc, bi, 0, C.byref(s.bits), None, 0); s.vieux = G.SelectObject(s.dc, s.bm)
-        b, g = V(), V(); GP.GdipCreateBitmapFromScan0(w, h, 4 * w, 0xE200B, s.bits, C.byref(b)); GP.GdipGetImageGraphicsContext(b, C.byref(g)); s.b, s.g = b, g; GP.GdipSetSmoothingMode(g, 4)
+        s.icones = {}; b, g = V(), V(); GP.GdipCreateBitmapFromScan0(w, h, 4 * w, 0xE200B, s.bits, C.byref(b)); GP.GdipGetImageGraphicsContext(b, C.byref(g)); s.b, s.g = b, g; GP.GdipSetSmoothingMode(g, 4)
         s.stylos, s.pinceaux, s.mots = {}, {}, {}; s.z = [w, h, 0, 0]; s.av = [0, 0, w, h]; s.f = [police(n) for n in ('titre.ttf', 'texte.ttf')]
     def touche(s, x0, y0, x1, y1):
         z = s.z; z[0] = min(z[0], x0); z[1] = min(z[1], y0); z[2] = max(z[2], x1); z[3] = max(z[3], y1)
@@ -68,7 +68,17 @@ class Dessin:  # image transparente + tracés lissés ; retient la zone touchée
         ch, x0, w = s.mot(t, h, k); GP.GdipTranslateWorldTransform(s.g, F(x - x0 - w / 2), F(y), 0)
         if ombre: GP.GdipDrawPath(s.g, s.stylo((c >> 24) * 235 // 255 << 24 | 0x000000, h * .24), ch)
         GP.GdipFillPath(s.g, s.pinceau(c), ch); GP.GdipResetWorldTransform(s.g); s.touche(x - w / 2 - h * .3, y - h * .2, x + w / 2 + h * .3, y + h * 1.6)
+    def icone(s, k, x, y, r, op):  # une icône de 64 points, centrée, r : demi-côté
+        m = s.icones.get(k)
+        if not m:
+            if len(s.icones) > 80: [GP.GdipDisposeImage(i[0]) for i in s.icones.values()]; s.icones.clear()
+            z = C.create_string_buffer(k, len(k)); i = V(); GP.GdipCreateBitmapFromScan0(64, 64, 256, 0xE200B, z, C.byref(i)); m = s.icones[k] = (i, z)
+        at = None
+        if op < .99: at = V(); GP.GdipCreateImageAttributes(C.byref(at)); M = (F * 25)(*[1 if a % 6 == 0 else 0 for a in range(25)]); M[18] = op; GP.GdipSetImageAttributesColorMatrix(at, 0, 1, M, None, 0)
+        GP.GdipSetInterpolationMode(s.g, 7); GP.GdipDrawImageRectRect(s.g, m[0], F(x - r), F(y - r), F(2 * r), F(2 * r), F(0), F(0), F(64), F(64), 2, at, None, None); s.touche(x - r, y - r, x + r, y + r)
+        if at: GP.GdipDisposeImageAttributes(at)
     def ferme(s):
+        for x in s.icones.values(): GP.GdipDisposeImage(x[0])
         for x in s.mots.values(): GP.GdipDeletePath(x[0])
         for x in s.stylos.values(): GP.GdipDeletePen(x)
         for x in s.pinceaux.values(): GP.GdipDeleteBrush(x)
@@ -86,7 +96,7 @@ def police(n):  # les polices du jeu si la carte est installée sur ce PC, sinon
     POL[n] = (f, 0); return POL[n]
 
 class Camera:
-    def __init__(s): s.j = D.Jeu(); s.pid = KN.GetProcessId(W.HANDLE(s.j.h)); s.o = s.pc = 0; s.t = 0; s.hist = collections.deque(maxlen=90); s.vif = None; s.actif = False; s.tv = 0
+    def __init__(s): s.j = D.Jeu(); s.pid = KN.GetProcessId(W.HANDLE(s.j.h)); s.o = s.pc = 0; s.t = 0; s.hist = collections.deque(maxlen=90); s.vif = None; s.actif = False; s.tv = 0; s.h = None; s.dec = collections.deque(maxlen=90); s.cal = None; s.ret = None; s.ov = D.Overlay(s.j.h)
     def cherche(s):
         j = s.j; w = j.monde(); s.o = 0; s.t = time.perf_counter()
         gi = j.ptr(w + P['World']['OwningGameInstance']) if w else 0; a, n = j.tab(gi + P['GameInstance']['LocalPlayers']) if gi else (0, 0)
@@ -97,24 +107,35 @@ class Camera:
         v = struct.unpack('<3d', b) if b else None; return v if v and all(map(math.isfinite, v)) and any(v) else None
     def lit(s):
         if not s.o or time.perf_counter() - s.t > 2: s.cherche()
-        b = s.j.lire(s.o, 52) if s.o else None
+        a = P['CameraCacheEntry']['POV']; b = s.j.lire(s.o - a, a + 52) if s.o else None  # devant la caméra, le jeu range l'heure de l'image où il l'a calculée
         if not b: s.o = 0; return None
-        v = struct.unpack('<6df', b); return v if all(map(math.isfinite, v)) and 5 < v[6] < 170 and any(v[:3]) else None
+        s.h = struct.unpack_from('<f', b)[0]; v = struct.unpack_from('<6df', b, a); return v if all(map(math.isfinite, v)) and 5 < v[6] < 170 and any(v[:3]) else None
     def vue(s): v = s.lit(); return v and v[:6] + (reel(v[6]),)
+    def note(s, t, h, v):  # l'heure du relevé flotte de quelques millièmes de seconde, et le tracé tremblait d'autant ; celle du jeu est exacte : on ne garde du relevé que l'écart entre les deux horloges
+        H = s.hist
+        if not (h and math.isfinite(h) and h > 0):  # heure du jeu illisible : celle du relevé
+            if not H or H[-1][1] != v: H.append((t, v))
+            return
+        if s.dec and h == s.hj: return  # même image
+        if s.dec and (not 0 < h - s.hj < .5 or abs(t - h - s.cal) > .06): s.dec.clear(); H.clear()  # pause, sommeil, autre monde
+        s.hj = h; s.dec.append(t - h); m = sorted(s.dec)[len(s.dec) // 2]; s.cal = m if len(s.dec) < 30 else s.cal + (m - s.cal) * .05; H.append((h + s.cal, v))
     def suit(s):  # garde les dernières positions de la caméra, avec leur heure
+        av = False
         while True:
             try: v = s.lit()
             except Exception: v = None
-            t = time.perf_counter(); H = s.hist
-            if v is None: H.clear()
-            elif not H or H[-1][1] != v: H.append((t, v))
-            s.vif = v; time.sleep(.002 if s.actif else .05)
+            t = time.perf_counter(); ac = s.actif
+            if ac and not av: s.dec.clear()  # au repos, les relevés sont trop espacés pour régler l'horloge
+            av = ac
+            if v is None: s.hist.clear(); s.dec.clear()
+            else: s.note(t, s.h, v)
+            s.vif = v; time.sleep(.002 if ac else .05)
     def affichee(s):  # la caméra telle que l'image du jeu la montre au moment où notre dessin arrivera à l'écran
         if s.vif is None: return None
         H = list(s.hist)
         if not H: return None
-        L = sorted(b[0] - a[0] for a, b in zip(H, H[1:]) if b[0] - a[0] < .1); pas = L[len(L) // 2] if len(L) > 6 else .017
-        t = s.tv = time.perf_counter() + AVANCE[0] - min(.075, max(.02, RETARD * pas)); i = len(H) - 1
+        L = sorted(b[0] - a[0] for a, b in zip(H, H[1:]) if b[0] - a[0] < .1); pas = L[len(L) // 2] if len(L) > 6 else .017; r = min(.075, max(.02, RETARD * pas)); s.ret = r if s.ret is None or abs(r - s.ret) > .02 else s.ret + (r - s.ret) * .03  # le retard change en douceur : un saut se verrait
+        t = s.tv = time.perf_counter() + AVANCE[0] - s.ret; i = len(H) - 1
         while i > 0 and H[i][0] > t: i -= 1
         a = H[i]; b = H[i + 1] if i + 1 < len(H) else a
         if b is a or t <= a[0] or b[0] - a[0] > .15 or math.dist(a[1][:3], b[1][:3]) > 600: v = a[1] if t >= a[0] or i else H[0][1]
@@ -163,7 +184,7 @@ def adoucir(L):  # arrondit les virages : 25 cm d'écart au plus, moins que la m
     return R
 class Chemin:
     def __init__(s, o):
-        s.lot = [(q, str(m or '')) for q, m in (o.get('lot') or [])[:150]]; s.id = o.get('id'); s.but = tuple(o['but']); s.ailleurs = o.get('ailleurs'); s.nom = str(o.get('nom', ''))[:60]; s.betes = set(o.get('betes') or []); s.coupe = bool(o.get('coupe')); s.etape = o.get('etape') and tuple(o['etape']); s.coul = o['coul'] & 0xFFFFFF if isinstance(o.get('coul'), int) else BLEU; s.vise = s.but; s.vif = False; B = [tuple(p) for p in o['pts']]; L = []; eau = {i for a, b in (o.get('nages') or [])[:50] for i in range(int(a) + 1, min(int(b), len(B)) + 1)}; s.E = []  # E : à la nage
+        s.ico = image(o['ico']) if o.get('ico') else None; s.lot = [(q, str(m or '')) for q, m in (o.get('lot') or [])[:150]]; s.id = o.get('id'); s.but = tuple(o['but']); s.ailleurs = o.get('ailleurs'); s.nom = str(o.get('nom', ''))[:60]; s.betes = set(o.get('betes') or []); s.coupe = bool(o.get('coupe')); s.etape = o.get('etape') and tuple(o['etape']); s.coul = o['coul'] & 0xFFFFFF if isinstance(o.get('coul'), int) else BLEU; s.vise = s.but; s.vif = False; B = [tuple(p) for p in o['pts']]; L = []; eau = {i for a, b in (o.get('nages') or [])[:50] for i in range(int(a) + 1, min(int(b), len(B)) + 1)}; s.E = []  # E : à la nage
         for i, b in enumerate(B):  # un point tous les 25 cm
             if i: a = B[i - 1]; l = math.dist(a, b); n = max(1, math.ceil(l / PAS)) if l > .1 else 0; L.extend(tuple(a[c] + (b[c] - a[c]) * k / n for c in range(3)) for k in range(1, n + 1))
             else: L.append(b)
@@ -255,7 +276,7 @@ def ruban(d, c, q, t, op, vue=None):  # la piste posée au sol : un trait plat c
         return tuple(k / l for k in w) if m and l > .02 * m else (*N[i], 0)
     P1 = []; i = c.i  # grille fixe le long du chemin : le lointain ne scintille pas quand on marche
     while i < n and S[i] - s0 < PORTEE:
-        x = S[i] - s0; g = 1 if x < 900 else 2 if x < 2000 else 4 if x < 4000 else 8
+        x = S[i] - s0; g = 1 if x < 1600 else 2 if x < 3600 else 4
         if c.J[i]:  # pendant un saut, seul l'arc se voit
             if P1 and P1[-1]: P1.append(None)
         elif x > 60: a = L[i]; b = cote(i); z = a[2] + 14; l = LARGE * (1 + x / PORTEE); P1.append((S[i], q(a[0] + b[0] * l, a[1] + b[1] * l, z + b[2] * l), q(a[0] - b[0] * l, a[1] - b[1] * l, z - b[2] * l)))
@@ -307,15 +328,18 @@ def ruban(d, c, q, t, op, vue=None):  # la piste posée au sol : un trait plat c
     for i, a, m in c.G:
         f = op * doux((3500 - S[i] + s0) / 900) * doux((S[i] - s0 + 500) / 200); x, y, z = q(a[0], a[1], a[2] + 130)
         if f > .05 and z > PRES and 0 < x < d.w and 0 < y < d.h: d.texte(m, x, y, 21 * e, teinte(255 * f, 0xFFFFFF))
+def image(s):  # icône reçue avec l'ordre : 64 x 64 points compressés ; rien si elle n'a pas la bonne taille
+    try: z = zlib.decompressobj(); b = z.decompress(base64.b64decode(s, validate=True), 16384); return b if len(b) == 16384 and not z.unconsumed_tail else None
+    except Exception: return None
 def metres(m): m /= 100; return f'{m:.0f} m' if m < 100 else f'{round(m / 5) * 5} m' if m < 1000 else f'{m / 1000:.1f} km'.replace('.', ',')
 class Pose:  # un repère posé depuis la carte : la même épingle que celle du guide, sans chemin
     betes = None; vif = coupe = False; L = dans = ()
-    def __init__(s, b, nom, coul): s.but = tuple(float(x) for x in b); s.nom = str(nom or '')[:60]; s.coul = coul; s.rep = Repere()
+    def __init__(s, b, nom, coul, ico=None): s.ico = ico; s.but = tuple(float(x) for x in b); s.nom = str(nom or '')[:60]; s.coul = coul; s.rep = Repere()
     def reste(s, p): return math.dist(p, s.but)
 def poser(o, avant):  # garde l'animation de ceux qui étaient déjà là
-    A = {p.but: p for p in avant}; coul = o['coul'] & 0xFFFFFF if isinstance(o.get('coul'), int) else BLEU; R = []
+    A = {p.but: p for p in avant}; coul = o['coul'] & 0xFFFFFF if isinstance(o.get('coul'), int) else BLEU; R = []; I = {str(k): image(v) for k, v in list((o.get('icones') or {}).items())[:60]}
     for x in o['poses'][:300]:
-        p = Pose(x['b'], x.get('nom'), coul); v = A.get(p.but)
+        p = Pose(x['b'], x.get('nom'), coul, I.get(str(x.get('i')))); v = A.get(p.but)
         if v: p.rep = v.rep
         R.append(p)
     return R
@@ -336,7 +360,9 @@ class Repere:  # l'épingle des repères du jeu : sa pointe touche la destinatio
         ca, sa = math.cos(s.a), math.sin(s.a); cx, cy = s.x - ca * 2 * R, s.y - sa * 2 * R
         P1 = [(cx + R * (ca * i - sa * j), cy + R * (sa * i + ca * j)) for i, j in [(2, 0)] + GOUTTE]; P1 = P1 + P1[:2]
         d.ligne(P1, teinte(150 * op, NOIR), 8 * e); d.plein(P1, teinte(215 * op, FOND)); d.ligne(P1, teinte(255 * op, 0xFFFFFF), 3.4 * e)
-        p = R * (.56 + .05 * math.sin(t * 4)); d.arc(cx, cy, p / 2, 0, 360, teinte(255 * op, c.coul), p); d.arc(cx, cy, R * .1, 0, 360, teinte(255 * op, FOND), R * .2)
+        p = R * (.56 + .05 * math.sin(t * 4))
+        if c.ico: d.arc(cx, cy, R * .86, 0, 360, teinte(255 * op, c.coul), 3.2 * e); d.icone(c.ico, cx, cy, R * .62, op)  # ce qu'on va chercher, cerclé de la couleur du joueur
+        else: d.arc(cx, cy, p / 2, 0, 360, teinte(255 * op, c.coul), p); d.arc(cx, cy, R * .1, 0, 360, teinte(255 * op, FOND), R * .2)
         if not seul and not ici: return
         info = metres(c.reste(corps)) + (' · son coin habituel' if c.betes and not c.vif else '') + (' · tout droit' if c.coupe and not c.L else ''); haut = min(cy - R, s.y) - 34 * e; pied = max(cy + R, s.y) + 7 * e
         lim = lambda m, k: max(k[2] / 2 + 12 * e, min(d.w - k[2] / 2 - 12 * e, m))
@@ -526,7 +552,7 @@ def main():
             elif c and c.nom != n.nom: rep = Repere()
             c = n; NUM[0] = c.id; B.ordre(c); PR.ordre(c)
         t = time.perf_counter(); f = U.GetForegroundWindow(); pid = W.DWORD(); U.GetWindowThreadProcessId(f, C.byref(pid)); k = CI(); k.cb = C.sizeof(k); U.GetCursorInfo(C.byref(k))
-        cam.actif = bool((poses or xs or c and not c.ailleurs) and pid.value == cam.pid and not k.flags & 1); v = cam.affichee() if cam.actif else None  # caché dans les menus et hors du jeu
+        cam.actif = bool((poses or xs or c and not c.ailleurs) and pid.value == cam.pid and not k.flags & 1 and not cam.ov.ouvert()); v = cam.affichee() if cam.actif else None  # caché dans les menus et hors du jeu
         if not v:
             if vu: U.ShowWindow(h, 0); vu = False
             if t - tj > 3:

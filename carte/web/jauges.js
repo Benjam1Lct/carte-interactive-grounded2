@@ -18,6 +18,8 @@ ${degrade('gEn',[[0,'#5ecf00'],[.12,'#72f900'],[.3,'#63d900'],[.55,'#5fd100'],[1
 ${barre('bEn',144,'<image href="jeu/vit_energie.png" x="156" y="-1" width="24" height="24" filter="url(#tEn)"/>')}${barre('bVie',174,'<image href="jeu/vit_vie.png" x="159" y="-1" width="24" height="24" filter="url(#tVie)"/>')}</svg>
 <div class="hf"><kbd>Esc</kbd><span>Fermer</span></div>`;
 document.body.append(boite);
+// l'ombre derrière les jauges : noircie une fois pour toutes (un filtre serait recalculé à chaque image)
+{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const y=c.getContext('2d');y.globalAlpha=.66;y.drawImage(i,0,0);y.globalAlpha=1;y.globalCompositeOperation='source-in';y.fillStyle='#000';y.fillRect(0,0,c.width,c.height);const f=boite.querySelector('.fv');f.setAttribute('href',c.toDataURL());f.style.opacity=1};i.src='jeu/vitaux.png'}
 const q=s=>boite.querySelector(s),pose=(e,k,v)=>{if(e.getAttribute(k)!==v)e.setAttribute(k,v)},borne=x=>Math.min(1,Math.max(0,+x||0));
 // la part remplie d'un secteur : un demi-plan perpendiculaire au sens où il se remplit
 const plan=(n,a,b,f)=>{const t=a+(b-a)*f,m=[-n[1],n[0]],P=(u,v)=>`${(n[0]*u+m[0]*v).toFixed(2)} ${(n[1]*u+m[1]*v).toFixed(2)}`;return`M${P(t,-400)}L${P(t,400)}L${P(a-60,400)}L${P(a-60,-400)}Z`};

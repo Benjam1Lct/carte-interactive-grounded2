@@ -1,0 +1,10 @@
+// L'icône d'une destination, pour la dessiner dans l'épingle en jeu : la case de donnees/icones.png (écrite par essai/points.mjs), en points bruts compressés
+import fs from'fs';import zlib from'zlib';const ici=p=>new URL(p,import.meta.url);
+let A=null;function atlas(){if(A)return A;const b=fs.readFileSync(ici('donnees/icones.png')),w=b.readUInt32BE(16),h=b.readUInt32BE(20),L=[];if(b[24]!==8||b[25]!==6)throw Error('format');for(let p=8;p<b.length;){const n=b.readUInt32BE(p),t=b.toString('latin1',p+4,p+8);if(t==='IDAT')L.push(b.subarray(p+8,p+8+n));p+=12+n}
+  const r=zlib.inflateSync(Buffer.concat(L)),l=4*w;for(let y=0;y<h;y++){const o=y*(l+1);if(r[o]!==1)throw Error('filtre');for(let x=4;x<l;x++)r[o+1+x]=r[o+1+x]+r[o+1+x-4]&255}return A={w,h,r}}
+// 64 × 64 points, bleu vert rouge transparence, couleurs déjà multipliées par la transparence (ce qu'attend le dessin de Windows)
+const M=new Map();export function image(k){if(!Number.isInteger(k)||k<0)return null;if(M.has(k))return M.get(k);let s=null;try{const{w,h,r}=atlas(),n=w>>6,X=k%n*64,Y=(k/n|0)*64;if(Y+64<=h){const d=Buffer.alloc(16384);for(let y=0;y<64;y++)for(let x=0;x<64;x++){const o=(Y+y)*(4*w+1)+1+4*(X+x),q=4*(64*y+x),a=r[o+3];d[q]=r[o+2]*a/255;d[q+1]=r[o+1]*a/255;d[q+2]=r[o]*a/255;d[q+3]=a}s=zlib.deflateSync(d,{level:9}).toString('base64')}}catch{}
+  M.set(k,s);if(A){clearTimeout(A.t);A.t=setTimeout(()=>{A=null},6e4);A.t.unref()}return s}
+// quelle icône pour cet endroit ? par son nom, celui du calque ou celui de l'objet précis ; rien pour un point posé à la main
+let T=null;export function numero(b,nom){if(!T)try{T=new Map();for(const t of JSON.parse(fs.readFileSync(ici('donnees/points.json'))).types){if(!T.has(t.nom))T.set(t.nom,{k:t.ico,L:[]});for(const[i,q]of Object.entries(t.i||{}))if(q.n||q.u!=null){const n=q.n||t.nom,e=T.get(n)||T.set(n,{k:q.u??t.ico,L:[]}).get(n);if(t.p)e.L.push([t.p.slice(3*i,3*i+3),q.u??t.ico])}}}catch{T=null;return-1}
+  const e=T.get(nom);return e?e.L.find(([p])=>p.every((v,k)=>Math.abs(v-b[k])<2))?.[1]??e.k:-1}

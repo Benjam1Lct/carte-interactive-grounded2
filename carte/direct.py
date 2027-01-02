@@ -17,6 +17,27 @@ PERSO = {'': 'max', '_Male02': 'pete', '_Female': 'willow', '_Female02': 'hoops'
 AMORTI = {'FallDamageSmall': .5, 'MealTier1FallDamage': .5, 'MealTier2FallDamage': .5, 'MealTier3FallDamage': .1, 'FallDamageReduction_VeryLarge': .05, 'FallDamageImmunity': 0}
 CLASSE, SUPER = 0x10, 0x40  # UObject::ClassPrivate, UStruct::SuperStruct
 
+class Overlay:  # l'overlay Steam est-il ouvert ? Steam le dessine dans l'image du jeu : nos fenêtres, posées devant, le couvriraient. Seulement lu, dans le module que Steam charge avec le jeu
+    def __init__(s, h): s.h = h; s.a = None; s.t = 0; s.n = 0
+    def lire(s, a, n): b = C.create_string_buffer(n); r = C.c_size_t(); return b.raw if K.ReadProcessMemory(s.h, C.c_void_p(a), b, n, C.byref(r)) and r.value == n else b''
+    def cherche(s):  # SteamOverlayIsUsingMouse dit où est l'indicateur ; code différent de celui attendu (mise à jour de Steam) : on ne sait pas
+        M = (C.c_void_p * 1024)(); n = W.DWORD(); PS.EnumProcessModulesEx(s.h, M, C.sizeof(M), C.byref(n), 3); m = C.create_unicode_buffer(260); i32 = lambda b, o=0: struct.unpack_from('<i', b, o)[0]
+        for b in M[:min(1024, n.value // 8)]:
+            PS.GetModuleBaseNameW(s.h, C.c_void_p(b), m, 260)
+            if m.value.lower() != 'gameoverlayrenderer64.dll': continue
+            e = b + i32(s.lire(b + i32(s.lire(b + 60, 4)) + 24 + 112, 4)); _, k, f, t, o = struct.unpack('<5I', s.lire(e + 20, 20)); N = struct.unpack(f'<{k}I', s.lire(b + t, 4 * k))
+            i = next(i for i, x in enumerate(N) if s.lire(b + x, 25) == b'SteamOverlayIsUsingMouse\0'); a = b + i32(s.lire(b + f + 4 * struct.unpack('<H', s.lire(b + o + 2 * i, 2))[0], 4)); c = s.lire(a, 16)
+            if c[:7] != b'\x48\x83\xec\x28\x48\x8d\x0d' or c[11] != 0xe8: return None
+            q = re.search(rb'\x80\x7b(.)\x00\x74.\x80\x7b(.)\x00\x75', s.lire(a + 16 + i32(c, 12), 80), re.S); return q and (a + 11 + i32(c, 7) + q[1][0], a + 11 + i32(c, 7) + q[2][0])
+    def ouvert(s):
+        if not s.a:
+            if s.n > 20 or time.time() - s.t < 3: return False
+            s.t = time.time(); s.n += 1
+            try: s.a = s.cherche()
+            except Exception: s.a = None
+            if not s.a: return False
+        return s.lire(s.a[0], 1) not in (b'', b'\0') and s.lire(s.a[1], 1) == b'\0'
+
 class Jeu:
     def __init__(s):
         s.h = None; n = W.DWORD(); e = Processus(); e.dwSize = C.sizeof(e)
