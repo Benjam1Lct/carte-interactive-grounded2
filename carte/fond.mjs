@@ -1,0 +1,53 @@
+// L'Abysse se parcourt à pied : le scaphandre empêche de nager (effet DivingSuit_DisableSwimming). On marche au fond, on saute haut et lentement, on retombe sans se blesser.
+// donnees/fond.bin (essai/fond.mjs) : partout où l'on tient debout et où l'on peut vraiment aller, par cases de 40 cm, groupées en places de 3,2 m pour trouver vite le chemin d'ensemble.
+import fs from'fs';import path from'path';
+export const PAS=40,TC=64,COL=TC*TC,DEBOUT=150,MARCHE=70;
+// Relevé en jeu : dans l'eau un saut de 450 sous une gravité de 370 monte à 3,15 m et porte à 16 m en courant ; au sec (stations, avant-postes) 600 sous 1960 : 1,8 m. Gardé avec une marge.
+const HAUT=300,HSEC=165,LOIN=24,LSEC=5,CHUTE=8000,CSEC=1000,V0=450,GR=370,VIT=430;
+const PORTEE=Array.from({length:LOIN+2},(_,d)=>{const t=Math.max(0,d*PAS/VIT-.15),h=V0*.15+V0*t-GR*t*t/2;return t<V0/GR?HAUT:Math.min(HAUT,Math.floor(h-25))}),BOMBE=Array.from({length:LOIN+2},(_,d)=>Math.min(HAUT,Math.round(GR*(d*PAS/VIT)**2/8*1.15)));// hauteur d'arrivée possible, et place à garder au-dessus de soi en volant
+const D8=[1,0,-1,0,0,1,0,-1,1,1,1,-1,-1,1,-1,-1];
+export class Fond{
+  constructor(o){Object.assign(this,o);this.X0=this.tx0*TC;this.Y0=this.ty0*TC;this.extra??=new Map()}
+  // colonne d'une case, ou -1
+  col(x,y){const a=x-this.X0,b=y-this.Y0;if(a<0||b<0)return-1;const u=a>>6,v=b>>6;if(u>=this.ntx||v>=this.nty)return-1;const t=this.tuile[u*this.nty+v];return t<0?-1:t*COL+(a&63)*TC+(b&63)}
+  place(c){const t=c/COL|0,k=this.ou[t],u=k/this.nty|0,v=k%this.nty,r=c%COL;return[this.X0+u*TC+(r>>6),this.Y0+v*TC+(r&63)]}
+  // place libre de la colonne c pour un corps posé à la hauteur z, et libre jusqu'à h
+  libre(c,z,h=DEBOUT){if(c<0)return false;const{deb,sol,plaf}=this;for(let i=deb[c];i<deb[c+1];i++)if(sol[i]<=z+1&&plaf[i]>=z+h)return true;return false}
+  // où va-t-on depuis le sol i (case x, y) ? f(j, x, y, coût, sorte) ; sorte 0 : en marchant, 1 : en sautant, 2 : en se laissant tomber, 3 et plus : échelle, tube
+  voisins(i,x,y,f){const{deb,sol,plaf,etat}=this,z=sol[i],pl=plaf[i],sec=etat[i]&4,SA=sec?HSEC:HAUT,LO=sec?LSEC:LOIN,CH=sec?CSEC:CHUTE,ferme=(etat[i]&3)===2||!sec;
+    for(let q=0;q<8;q++){const dx=D8[2*q],dy=D8[2*q+1],l=q<4?1:1.414,c=this.col(x+dx,y+dy);let plat=false;if(c>=0)for(let j=deb[c];j<deb[c+1];j++){const w=sol[j],dz=w-z,ht=w>z?w:z;if(!(etat[j]&3)||dz>SA||dz<-CH||pl<ht+DEBOUT||plaf[j]<ht+DEBOUT)continue;if(q>3&&!(this.libre(this.col(x+dx,y),ht)&&this.libre(this.col(x,y+dy),ht)))continue;
+        if(dz<=MARCHE&&dz>=-MARCHE){plat=true;f(j,x+dx,y+dy,PAS*l*(1+Math.abs(dz)/90),0)}else if(dz>0){if(ferme||!sec)f(j,x+dx,y+dy,PAS*l+300+dz*1.5,1)}else f(j,x+dx,y+dy,PAS*l+120-dz*.6,2)}
+      if(plat||!ferme)continue;
+      // le sol s'arrête de ce côté : on franchit le vide d'un saut. Chaque colonne survolée doit laisser passer le corps, et sa courbe au-dessus
+      let g=1e9;for(let k=2;k*l<=LO;k++){const D=Math.ceil(k*l),p=this.col(x+dx*(k-1),y+dy*(k-1));let m=-1;if(p>=0)for(let j=deb[p];j<deb[p+1];j++)if(sol[j]<=z+41&&plaf[j]>=z+40+DEBOUT)m=plaf[j]-z;if(m<0)break;if(m<g)g=m;if(pl-z<g)g=pl-z;const arc=sec?Math.min(150,D*30):BOMBE[D];if(g<arc+DEBOUT)break;
+        const e=this.col(x+dx*k,y+dy*k);if(e<0)break;const mo=sec?[0,0,HSEC,120,80,40][D]??0:PORTEE[D];let atteint=false;for(let j=deb[e];j<deb[e+1];j++){if(!(etat[j]&3)||sec&&(etat[j]&3)!==2)continue;const w=sol[j],dz=w-z;if(dz>mo||dz<-CH||plaf[j]<Math.max(z,w)+DEBOUT+20)continue;let ok=true;if(w>z)for(let r=1;r<k&&ok;r++)ok=this.libre(this.col(x+dx*r,y+dy*r),w+20);if(!ok)continue;f(j,x+dx*k,y+dy*k,PAS*k*l*1.3+450+Math.max(0,dz)+Math.max(0,-dz)*.6,1);if(dz>-MARCHE)atteint=true}if(atteint)break}}
+    const E=this.extra.get(i);if(E)for(const[j,t]of E){const[a,b]=this.place(this.colDe(j));f(j,a,b,t===5?60000:1500,t)}}
+  colDe(i){const{deb}=this;let a=0,b=deb.length-1;while(b-a>1){const m=(a+b)>>1;if(deb[m]<=i)a=m;else b=m}return a}
+  // sols autour d'un point : [sol, x, y, distance à plat], dans la fourchette de hauteur
+  autour(p,r,bas,haut){const X=Math.floor(p[0]/PAS),Y=Math.floor(p[1]/PAS),n=Math.ceil(r/PAS),L=[];for(let x=-n;x<=n;x++)for(let y=-n;y<=n;y++){const c=this.col(X+x,Y+y),d=Math.hypot((X+x+.5)*PAS-p[0],(Y+y+.5)*PAS-p[1]);if(c<0||d>r)continue;for(let i=this.deb[c];i<this.deb[c+1];i++)if(this.etat[i]&3&&this.sol[i]>=p[2]-bas&&this.sol[i]<=p[2]+haut)L.push([i,X+x,Y+y,d])}return L}
+}
+let F=null,lu=false;export function lireFond(don){if(lu)return F;lu=true;try{const b=fs.readFileSync(path.join(don,'fond.bin')),A=b.byteOffset%8?b.buffer.slice(b.byteOffset,b.byteOffset+b.length):b.buffer,b0=A===b.buffer?b.byteOffset:0,h=new Int32Array(A,b0,16);if(h[0]!==-61)return null;const[,tx0,ty0,ntx,nty,T,N,P,Q,E]=h;let o=b0+64;const pr=(K,n)=>{const r=new K(A,o,n);o+=Math.ceil(n*K.BYTES_PER_ELEMENT/8)*8;return r};
+  const tuile=pr(Int32Array,ntx*nty),deb=pr(Uint32Array,T*COL+1),sol=pr(Int16Array,N),plaf=pr(Int16Array,N),etat=pr(Uint8Array,N),pl=pr(Uint32Array,N),pc=pr(Float32Array,3*P),pd=pr(Uint32Array,P+1),pv=pr(Uint32Array,Q),pp=pr(Float32Array,Q),ex=pr(Int32Array,3*E),ou=new Int32Array(T);tuile.forEach((t,k)=>{if(t>=0)ou[t]=k});const extra=new Map();for(let k=0;k<E;k++){const[i,j,t]=ex.subarray(3*k,3*k+3);(extra.get(i)||extra.set(i,[]).get(i)).push([j,t])}F=new Fond({tx0,ty0,ntx,nty,tuile,deb,sol,plaf,etat,pl,pc,pd,pv,pp,ou,extra,P,N})}catch{F=null}return F}
+class Tas{constructor(){this.f=[];this.k=[]}met(f,e){const{f:T,k:K}=this;let i=K.length;K.push(e);T.push(f);while(i){const p=(i-1)>>1;if(T[p]<=f)break;T[i]=T[p];K[i]=K[p];i=p}T[i]=f;K[i]=e}ote(){const{f:T,k:K}=this,r=K[0],f=T.pop(),e=K.pop(),n=K.length;if(n){let i=0;for(;;){let c=2*i+1;if(c>=n)break;if(c+1<n&&T[c+1]<T[c])c++;if(T[c]>=f)break;T[i]=T[c];K[i]=K[c];i=c}T[i]=f;K[i]=e}return r}get n(){return this.k.length}}
+const D3=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+// chemin d'ensemble, de place en place. Renvoie { L : places, ok } ; sans accès, jusqu'à la plus proche
+function ensemble(F,S,B,b){const{pd,pv,pp,pc,P}=F,g=new Float32Array(P).fill(Infinity),de=new Int32Array(P).fill(-1),clos=new Uint8Array(P),T=new Tas(),h=i=>Math.hypot(pc[3*i]-b[0],pc[3*i+1]-b[1],pc[3*i+2]-b[2]);for(const s of S){g[s]=0;T.met(h(s),s)}let fin=-1,pr=-1,m=1e18;
+  while(T.n){const u=T.ote();if(clos[u])continue;clos[u]=1;if(B.has(u)){fin=u;break}const d=h(u);if(d<m){m=d;pr=u}for(let k=pd[u];k<pd[u+1];k++){const v=pv[k],c=g[u]+pp[k];if(!clos[v]&&c<g[v]){g[v]=c;de[v]=u;T.met(c+h(v),v)}}}
+  const ok=fin>=0,L=[];for(let u=ok?fin:pr;u>=0;u=de[u])L.push(u);return{L:L.reverse(),ok}}
+// le même chemin, case par case, sans sortir des places retenues et de leurs voisines
+function detail(F,S,fini,L,b){const{pd,pv}=F,la=new Set(L);for(const u of L)for(let k=pd[u];k<pd[u+1];k++)la.add(pv[k]);const N=new Map(),T=new Tas(),h=(x,y,z)=>Math.hypot((x+.5)*PAS-b[0],(y+.5)*PAS-b[1],z-b[2]);const met=(i,x,y,c,de,s)=>{const o=N.get(i);if(o&&(o.x||c>=o.g-.01))return;N.set(i,{g:c,de,s,X:x,Y:y});T.met(c+h(x,y,F.sol[i]),i)};
+  for(const[i,x,y,d]of S)met(i,x,y,d*3,-1,0);let fin=-1,n=0;while(T.n){const i=T.ote(),o=N.get(i);if(o.x)continue;o.x=1;if(fini(i)){fin=i;break}if(++n>1.5e6)break;F.voisins(i,o.X,o.Y,(j,x,y,c,s)=>{if(la.has(F.pl[j]))met(j,x,y,o.g+c,i,s)})}
+  if(fin<0)return null;const R=[];for(let i=fin;i>=0;){const o=N.get(i);R.push({i,x:o.X,y:o.Y,s:o.s,p:[(o.X+.5)*PAS,(o.Y+.5)*PAS,F.sol[i]]});i=o.de}return R.reverse()}// s : comment on est arrivé là
+// ligne droite au sol entre deux points, la place du corps gardée de chaque côté ; null si un mur, un trou ou une marche coupe
+function droit(F,p,q){const dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy),n=Math.max(1,Math.ceil(l/20)),ux=-dy/(l||1)*30,uy=dx/(l||1)*30,L=[p],C=(x,y)=>F.col(Math.floor(x/PAS),Math.floor(y/PAS));let z=p[2];for(let k=1;k<=n;k++){const x=p[0]+dx*k/n,y=p[1]+dy*k/n,c=C(x,y);if(c<0)return null;let m=null;for(let i=F.deb[c];i<F.deb[c+1];i++){const d=Math.abs(F.sol[i]-z);if(F.etat[i]&3&&d<=MARCHE&&F.plaf[i]>=Math.max(z,F.sol[i])+DEBOUT&&(m===null||d<Math.abs(m-z)))m=F.sol[i]}if(m===null)return null;for(const s of[-1,1])if(!F.libre(C(x+s*ux,y+s*uy),Math.max(z,m)+50))return null;z=m;L.push([x,y,z])}return Math.abs(z-q[2])<=MARCHE?L:null}
+function trace(F,R){const P=[R[0].p],J=[];let i=0;while(i<R.length-1){const s=R[i+1].s;if(s){const a=R[i].p.map(Math.round),b=R[i+1].p.map(Math.round);J.push({de:a,a:b,...(s===3?{t:'echelle'}:s>3?{t:'tube',...(s===5?{ferme:1}:{})}:a[2]-b[2]>400?{t:'chute',eau:1}:{})});P.push(R[++i].p);continue}let f=i;while(f<R.length-1&&!R[f+1].s)f++;let b=i+1,L=null;for(let n=Math.min(f-i,256);n>1;n=n>>1){const x=droit(F,R[i].p,R[i+n].p);if(x){b=i+n;L=x;break}}if(L)for(let k=8;k<L.length-4;k+=8)P.push(L[k]);P.push(R[b].p);i=b}return{pts:P.map(p=>p.map(Math.round)),sauts:J}}
+// du joueur a au but b. vu(p, b) : rien entre les deux. Renvoie un tronçon { pts, sauts, reste, coupe } ou null si l'endroit n'est pas dans ces données
+export function aPied(F,a,b,vu,tri){let S=F.autour(a,130,130,70);if(!S.length){const L=F.autour(a,200,60000,70).sort((x,y)=>F.sol[y[0]]-F.sol[x[0]]);S=L.filter(x=>F.sol[x[0]]>F.sol[L[0][0]]-60)}if(!S.length)S=F.autour(a,600,600,300);if(!S.length)return null;
+  // en l'air (il saute) : le chemin part du sol en dessous ; sinon de la case la plus proche
+  S.sort((x,y)=>x[3]+Math.abs(F.sol[x[0]]-a[2])-y[3]-Math.abs(F.sol[y[0]]-a[2]));S=S.slice(0,6);
+  const pt=x=>[(x[1]+.5)*PAS,(x[2]+.5)*PAS,F.sol[x[0]]+110];let B=F.autour(b,200,270,110).filter(x=>vu(pt(x),b)),loin=false;if(!B.length)B=F.autour(b,110,200,110);// objet à moitié dans la roche ou dans un coin
+  if(!B.length){B=F.autour(b,260,420,60).filter(x=>vu(pt(x),b))}// un peu haut : on l'attrape en sautant
+  if(!B.length){const L=F.autour(b,260,6000,60).sort((x,y)=>F.sol[y[0]]-F.sol[x[0]]);if(L.length){B=L.filter(x=>F.sol[x[0]]>F.sol[L[0][0]]-80);loin=true}}// quelque chose qui nage : le sol juste en dessous
+  const but=new Set(B.map(x=>x[0])),places=new Set(B.map(x=>F.pl[x[0]])),e=ensemble(F,new Set(S.map(x=>F.pl[x[0]])),places,b);if(!e.L.length)return null;if(tri){const P=e.L.map(u=>[...F.pc.subarray(3*u,3*u+3)].map(Math.round));return{pts:[a.map(Math.round),...P],sauts:[],reste:Math.round(D3(P.at(-1),b)),...(!e.ok?{coupe:true}:{})}}// pour comparer des endroits entre eux, le chemin d'ensemble suffit
+  const fin=e.L.at(-1),c=e.ok?b:[...F.pc.subarray(3*fin,3*fin+3)],R=detail(F,S,e.ok?i=>but.has(i):i=>F.pl[i]===fin,e.L,c);if(!R)return null;
+  const r=trace(F,R),f=r.pts.at(-1),d=Math.round(D3(f,b));return{...r,reste:d,pied:1,...(!e.ok||loin&&b[2]-f[2]>420?{coupe:true,haut:Math.round(b[2]-f[2])}:{}),...(e.ok&&loin?{dessous:1}:{})}}

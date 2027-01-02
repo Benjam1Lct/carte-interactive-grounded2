@@ -186,7 +186,7 @@ class Chemin:
             s.G.append((min(range(n), key=lambda x: math.dist(L[x], p)), tuple(p), str(m)[:80]))
         s.avis = [(str(m)[:90], int(a)) for m, a in (o.get('avis') or [])[:3]]
         s.dans = [str(x)[:80] for x in (o.get('dans') or [])[:2]]
-        s.i = 0; s.s = s.sa = 0.0; s.ecart = 0; s.tol = 0; s.tg = s.ta = 0; s.ne = time.perf_counter()
+        s.i = 0; s.s = s.sa = 0.0; s.ecart = 0; s.tol = 0; s.tg = s.ta = 0; s.ne = time.perf_counter(); s.de = tuple(o['de']) if isinstance(o.get('de'), list) and len(o['de']) == 3 else None  # d'où le calcul est parti
     def avance(s, p, t):  # où en est le joueur sur le chemin, au centimètre et sans à-coups
         L = s.L; n = len(L)
         if not n: return
@@ -203,7 +203,7 @@ class Chemin:
                 u = [L[a + 1][c] - L[a][c] for c in range(3)]; l = sum(x * x for x in u); f = sum((p[c] - L[a][c]) * u[c] for c in range(3)) / l if l > 1e-6 else 0
                 if 0 < f < 1: s.s = s.S[a] + f * (s.S[a + 1] - s.S[a]); break
         s.sa = s.s if abs(s.s - s.sa) > 400 or not s.ta else s.sa + (s.s - s.sa) * (1 - math.exp(-(t - s.ta) * 14)); s.ta = t
-        if not s.tol: s.tol = max(600, s.ecart + 400)  # un départ déjà écarté (pas de sol connu sous le joueur) ne relance pas le calcul sans fin
+        if not s.tol: s.tol = max(600, (min(math.dist(s.de, x) for x in L[::4]) if s.de else s.ecart) + 400)  # s'il a seulement bougé pendant le calcul, on recalcule ; un départ déjà écarté (pas de sol connu sous le joueur) ne relance pas le calcul sans fin
         elif s.ecart < 200: s.tol = 600
     def reste(s, p):  # ce qu'il reste à marcher ; à vol d'oiseau tout près ou sans chemin complet
         m = math.dist(p, s.but); return m if m < 1200 or not s.L or s.coupe else max(m, s.S[-1] - s.s + math.dist(s.L[-1], s.but))

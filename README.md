@@ -38,6 +38,7 @@ Clique sur **Guider dans le jeu** : le chemin apparaît au sol, devant ton perso
 - **Il suit le vrai terrain** et entre dans les grottes, sans passer à travers les murs.
 - **Il s'adapte à ton équipement** : vol plané si tu as un duvet de pissenlit ou l'araignée, chutes sans dégâts sinon.
 - **Il nage** quand tu es dans l'eau, et sort par la rive qui raccourcit le trajet.
+- **Dans les Abysses, il marche au fond** : avec le scaphandre on ne nage pas, alors le chemin suit le sol, avec les vrais sauts sous l'eau, les échelles et les tubes pour remonter.
 - **Il prend les tubes S.T.P.** que vous avez débloqués quand ils font gagner du temps.
 - **Il enchaîne** : coche « Enchaîner », et dès que l'objet est ramassé, il passe au plus proche du même genre.
 
