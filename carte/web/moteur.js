@@ -1,7 +1,7 @@
 import{personnages}from'./perso.js';import{secours}from'./decode.js';
 // Moteur 3D de la carte : ne dessine que le visible, ne redessine que si quelque chose change.
 const BLEU=/[?&]jeu\b/.test(location.search);// dans le menu du jeu, le fond prend sa couleur
-const FONDS={givre:[[.06,.085,.095],[.12,.2,.215]],bleu:[[.035,.115,.185],[.1,.27,.38]],ambre:[[.08,.062,.035],[.2,.145,.06]]},fondCarte=()=>FONDS[BLEU?'bleu':window.THEME]||[[.075,.095,.06],[.17,.22,.12]]; // la grille autour de la carte suit le thème
+const FONDS={givre:[[.06,.085,.095],[.12,.2,.215]],bleu:[[.035,.115,.185],[.1,.27,.38]],ambre:[[.08,.062,.035],[.2,.145,.06]]},fondCarte=()=>window.GRILLE||FONDS[BLEU?'bleu':window.THEME]||[[.075,.095,.06],[.17,.22,.12]]; // la grille autour de la carte suit le thème
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],no=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l)};
 const mul4=(a,b)=>{const r=new Float64Array(16);for(let c=0;c<4;c++)for(let l=0;l<4;l++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+l]*b[c*4+k];r[c*4+l]=s}return r};
 const COMMUN=`#version 300 es
@@ -57,7 +57,7 @@ void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);I=i;vec4 h=vp*vec4(p,1.);f
 precision highp float;in vec2 q;flat in vec4 I;uniform sampler2D atlas;uniform vec2 grille;uniform float voile,pied;uniform vec3 coul[16];out vec4 o;
 void main(){vec2 Q=q;if(pied>.5&&I.w>=0.){if(Q.y<.45){vec2 m=vec2(Q.x-.5,Q.y)*I.z;float r=length(m),b=m.y>0.?abs(m.x):9.,x=min(r-3.2,b-.9);if(x>1.8)discard;o=vec4(mix(vec3(1.),vec3(.05,.07,.03),smoothstep(.2,.9,x)),voile*smoothstep(1.8,1.1,x)*(I.y==1.?.6:1.));return;}Q.y-=.45;}vec2 u=vec2(Q.x,1.-Q.y);vec4 k;float bord=0.;if(I.w>0.){float d=length(Q-.5)*2.;float a=smoothstep(1.,.93,d);if(a<=0.)discard;vec3 f=mix(vec3(.06,.08,.03),coul[int(I.w)],smoothstep(.82,.87,d));vec2 v=(u-.5)*1.32+.5;vec4 t=all(greaterThan(v,vec2(0.)))&&all(lessThan(v,vec2(1.)))?texture(atlas,(vec2(mod(I.x,grille.x),floor(I.x/grille.x))+clamp(v,.01,.99))/grille):vec4(0.);k=vec4(mix(f,t.rgb,t.a),a);}
 else k=texture(atlas,(vec2(mod(I.x,grille.x),floor(I.x/grille.x))+clamp(u,.01,.99))/grille);
-if(I.y==1.){k.rgb=mix(vec3(dot(k.rgb,vec3(.3,.6,.1))),k.rgb,.25)*.75;k.a*=.55;}k.a*=voile;if(k.a<.02)discard;o=k;}`;
+if(I.y==1.){k.rgb=mix(vec3(dot(k.rgb,vec3(.3,.6,.1))),k.rgb,.5)*.88;k.a*=.8;}k.a*=voile;if(k.a<.02)discard;o=k;}`;
 const LISSE=`uniform sampler2D img;uniform vec2 px;uniform float fx;
 float lu(vec3 c){return dot(c,vec3(.3,.59,.11));}
 vec3 lit(vec2 u){vec3 m=textureLod(img,u,0.).rgb;if(fx<.5)return m;float a=lu(textureLod(img,u+vec2(-.5,-.5)*px,0.).rgb),b=lu(textureLod(img,u+vec2(.5,-.5)*px,0.).rgb),c=lu(textureLod(img,u+vec2(-.5,.5)*px,0.).rgb),d=lu(textureLod(img,u+vec2(.5,.5)*px,0.).rgb),l=lu(m),mi=min(l,min(min(a,b),min(c,d))),ma=max(l,max(max(a,b),max(c,d)));if(ma-mi<max(.04,ma*.11))return m;
@@ -253,7 +253,7 @@ precision mediump float;void main(){}`),pE=prog(VE,FE),pC=prog(VC,FC),pP=prog(VP
   function presenterPlat(){aff=false;const r=Math.min(devicePixelRatio,1.5),Lw=Math.max(8,Math.round(toile.clientWidth*r)),Lh=Math.max(8,Math.round(toile.clientHeight*r));if(toile.width!==Lw||toile.height!==Lh){toile.width=Lw;toile.height=Lh;tam=null;matrices()}
     g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,Lw,Lh);g.depthMask(true);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);g.disable(g.DEPTH_TEST);g.depthMask(false);g.bindVertexArray(vide);const u=pPL.u;g.useProgram(pPL.p);g.uniformMatrix4fv(u.vp,false,f32(vp));g.uniform1i(u.plan,0);g.uniform1i(u.reg,1);
     g.disable(g.BLEND);g.uniform1f(u.fond,1),g.uniform3fv(u.fa,fondCarte()[0]),g.uniform3fv(u.fb,fondCarte()[1]);g.uniform3f(u.cadre,-1e6,-1e6,2e6);g.drawArrays(g.TRIANGLE_STRIP,0,4);g.uniform1f(u.fond,0);g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);
-    for(const[n,x,y,t]of PL){const i=tP[n]||(n==='parc'?tPlan:null);if(!i)continue;const q=tP[n+'_regions'];g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,q||blanc);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,i);g.uniform1f(u.traits,q&&reg.regions!==false?1:0);g.uniform3f(u.cadre,x,y,t);g.drawArrays(g.TRIANGLE_STRIP,0,4)}
+    for(const[n,x,y,t]of PL){if(n!==(reg.monde||'parc'))continue;const i=tP[n]||(n==='parc'?tPlan:null);if(!i)continue;const q=tP[n+'_regions'];g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,q||blanc);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,i);g.uniform1f(u.traits,q&&reg.regions!==false?1:0);g.uniform3f(u.cadre,x,y,t);g.drawArrays(g.TRIANGLE_STRIP,0,4)}
     g.disable(g.BLEND);g.enable(g.DEPTH_TEST);g.depthMask(true);dessinPoints();for(const f of abonnes)f()}
   function presenter(){aff=false;const x=avant;g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,tam.Lw,tam.Lh);g.disable(g.POLYGON_OFFSET_FILL);g.disable(g.BLEND);g.enable(g.DEPTH_TEST);g.depthMask(true);g.bindVertexArray(vide);
     if(x.v){const net=memeVue(x.v.cam,cam),im=x.c,P=net?pD:pG,u=P.u;

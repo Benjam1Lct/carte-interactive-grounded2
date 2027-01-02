@@ -20,7 +20,7 @@ def pid(h): p = W.DWORD(); U.GetWindowThreadProcessId(h, C.byref(p)); return p.v
 def rect(h): r = W.RECT(); U.GetWindowRect(h, C.byref(r)); return r
 
 class Menu:  # quelle fenêtre du jeu est ouverte, et sur quel onglet
-    def __init__(s): s.j = D.Jeu(); s.pid = KN.GetProcessId(W.HANDLE(s.j.h)); s.cl = {}; s.gi = 0; s.t = 0
+    def __init__(s): s.j = D.Jeu(); s.pid = KN.GetProcessId(W.HANDLE(s.j.h)); s.cl = {}; s.gi = 0; s.t = 0; s.th = (0, None)
     def props(s, o):  # les champs d'un objet et leur place, d'après la description que le jeu en garde
         j = s.j; k = c = j.ptr(o + D.CLASSE)
         if c in s.cl: return s.cl[c]
@@ -77,6 +77,24 @@ class Menu:  # quelle fenêtre du jeu est ouverte, et sur quel onglet
                 f = j.ptr(f + 0x18); n += 1
             k = j.ptr(k + D.SUPER)
         raise KeyError(c)
+    def scab(s, o):  # les couleurs du S.C.A.B. équipé (o : l'état de ce joueur), lues dans le thème que le jeu applique à ses menus ; None si illisibles
+        j = s.j
+        try:
+            k = j.ptr(o + s.props(o)['CurrentUITheme'])
+            if not k or k == s.th[0]: return s.th[1] if k else None
+            b = j.lire(k, 0x200); d = next(x for x in struct.unpack('<64Q', b) if x and j.ptr(x + D.CLASSE) == k); c = k; S = 0  # d : les valeurs du thème ; S : la description de sa liste de couleurs
+            while c and not S:
+                f = j.ptr(c + 0x50); n = 0
+                while f and n < 200 and not S: S = j.ptr(f + 0x70) if j.nom(f + 0x20) == 'GlobalColorList' else 0; f = j.ptr(f + 0x18); n += 1
+                c = j.ptr(c + D.SUPER)
+            a = d + s.props(d)['GlobalColorList']; f = j.ptr(S + 0x50); R = {}; n = 0
+            while f and n < 400: R[re.sub(r'_\d+_[0-9A-F]{32}$', '', j.nom(f + 0x20))] = struct.unpack('<i', j.lire(f + 0x44, 4))[0]; f = j.ptr(f + 0x18); n += 1
+            def h(q):
+                v = struct.unpack('<3f', j.lire(a + R[q], 12))
+                if not all(0 <= x <= 1.01 for x in v): raise KeyError(q)
+                return '#' + ''.join(f'{min(255, round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055))):02x}' for x in v)
+            s.th = k, [h(q) for q in ('SCABosAccentOne', 'HeaderText', 'Selected', 'GlobalBG', 'Augusta_BgPopups', 'Augusta_PanelSelectionBg', 'Augusta_InventoryGearOutlineText', 'Augusta_MapColorBg')]; dit('couleurs du S.C.A.B. :', j.nom(k + 24)); return s.th[1]
+        except (KeyError, TypeError, struct.error, StopIteration): return None
     def perso(s):  # ce que la carte du jeu sait de ce joueur : se montre-t-il aux autres, a-t-il posé un point ; None si illisible
         j = s.j
         try:
@@ -84,7 +102,7 @@ class Menu:  # quelle fenêtre du jeu est ouverte, et sur quel onglet
             for c in ('PlayerController', 'PlayerState'): o = j.ptr(o + s.props(o)[c])
             a, l = j.tab(o + P['PlayerState']['PlayerNamePrivate']); moi = j.lire(a, 2 * l - 2).decode('utf-16le') if 1 < l < 64 else None
             g = j.ptr(j.monde() + P['World']['GameState']); d, n = j.tab(g + P['GameStateBase']['PlayerArray'])
-            return {'vu': s.bit(o, 'bShowMyMarkers'), 'pt': next((r['p'] for r in j.reperes(g, d, n) if r['n'] == moi), None)}
+            return {'scab': s.scab(o), 'vu': s.bit(o, 'bShowMyMarkers'), 'pt': next((r['p'] for r in j.reperes(g, d, n) if r['n'] == moi), None)}
         except (KeyError, TypeError, struct.error, IndexError): return None
     def carte(s):
         v = s.lit(); return bool(v and v[1].startswith('UI_Map')), v

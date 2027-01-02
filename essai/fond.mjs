@@ -1,5 +1,5 @@
-// Le fond de l'Abysse, là où l'on tient debout et où l'on peut aller en scaphandre -> donnees/fond.bin, après murs.mjs et passages.mjs. Règles dans carte/fond.mjs.
-import fs from'fs';import path from'path';import os from'os';os.setPriority(0,19);import{Murs,DON}from'../carte/murs.mjs';import{Marche}from'../carte/marche.mjs';import{Fond,PAS,TC,COL}from'../carte/fond.mjs';
+// Le fond de l'Abysse, là où l'on tient debout et où l'on peut aller en scaphandre -> donnees/fond.bin, après murs.mjs, passages.mjs et geysers.mjs. Règles dans carte/fond.mjs.
+import fs from'fs';import path from'path';import os from'os';os.setPriority(0,19);import{Murs,DON}from'../carte/murs.mjs';import{Marche}from'../carte/marche.mjs';import{Fond,PAS,TC,COL}from'../carte/fond.mjs';import{creux}from'./creux.mjs';
 const t0=Date.now(),dit=(...x)=>console.log(((Date.now()-t0)/1000).toFixed(0)+' s',...x),W=new Murs(),D=JSON.parse(fs.readFileSync(path.join(DON,'points.json'))),PS=JSON.parse(fs.readFileSync(path.join(DON,'passages.json'))),CT=PAS*TC;
 const Z=D.zones.filter(z=>z.a[0]>125000&&z.a[2]<0),bo=[0,1].map(k=>[Math.min(...Z.map(z=>z.i[k])),Math.max(...Z.map(z=>z.a[k]))]);// toutes les salles du fond ; le poste de plongée, 400 m plus haut, garde son réseau
 const tx0=Math.floor(bo[0][0]/CT)-1,ty0=Math.floor(bo[1][0]/CT)-1,ntx=Math.floor(bo[0][1]/CT)+2-tx0,nty=Math.floor(bo[1][1]/CT)+2-ty0;
@@ -13,9 +13,24 @@ const pres=(p,h=150)=>F.autour(p,200,h,h).sort((a,b)=>a[3]+Math.abs(F.sol[a[0]]-
     const E=[];for(const[i,,,d]of F.autour([x.a[0],x.a[1],x.a[2]],170,150,300*x.n+130).sort((p,q)=>p[3]-q[3]))if(!E.some(j=>Math.abs(F.sol[j]-F.sol[i])<150))E.push(i);E.sort((p,q)=>F.sol[p]-F.sol[q]);for(let k=1;k<E.length;k++)EX.push([E[k-1],E[k],3],[E[k],E[k-1],3]);dit('échelle',x.a.join(),'sols',E.map(i=>F.sol[i]).join());continue}
   const b=x.b,i=pres(x.a),j=pres(b,250);dit(x.t,x.a.join(),i===undefined?'bas introuvable':'',j===undefined?'haut introuvable':'');if(i===undefined||j===undefined)continue;const t=x.ferme?5:x.b?4:3;EX.push([i,j,t],[j,i,t])}
 for(const[i,j,t]of EX)(F.extra.get(i)||F.extra.set(i,[]).get(i)).push([j,t]);
+// geysers : depuis le jet, le vol dans son axe, avec un peu de contrôle en l'air (réglages relevés sur de vrais vols)
+const GE=JSON.parse(fs.readFileSync(path.join(DON,'geysers.json'))),GR=370,HAUTC=150,solV=new Map(),sousRoche=(i,x,y)=>{const k=(x>>1)*1e9+(y>>1)*1e4+Math.round(F.sol[i]/120);let r=solV.get(k);if(r===undefined)solV.set(k,r=creux(W,(x+.5)*PAS,(y+.5)*PAS,F.sol[i]+75));return r};
+const col=(x,y)=>F.col(Math.floor(x/PAS),Math.floor(y/PAS)),tient=(x,y,z)=>F.libre(col(x,y),z,HAUTC);let vols=0;
+for(const g of GE){const L=[],[ux,uy,uz]=g.haut,V=g.haut.map(v=>v*g.v);if(uz<0)continue;// ceux du plafond repoussent vers le bas
+  // où l'on touche le jet en étant debout
+  for(const[i,x,y]of F.autour(g.p,g.r+300,400,Math.min(900,g.h))){const q=[(x+.5)*PAS-g.p[0],(y+.5)*PAS-g.p[1],F.sol[i]+75-g.p[2]],t=Math.max(0,Math.min(g.h-g.r,q[0]*ux+q[1]*uy+q[2]*uz)),d=Math.hypot(q[0]-t*ux,q[1]-t*uy,q[2]-t*uz);if(d<g.r&&!sousRoche(i,x,y))L.push([d+t*.3,i,x,y])}
+  L.sort((a,b)=>a[0]-b[0]);const D=[];for(const e of L){if(!D.some(f=>Math.hypot(f[2]-e[2],f[3]-e[3])<3))D.push(e);if(D.length>7)break}
+  const arr=new Map();for(const[,i,x0,y0]of D)for(const w of[0,150,300])for(let a=0;a<(w?12:1);a++){const wx=w*Math.cos(a*Math.PI/6),wy=w*Math.sin(a*Math.PI/6);let x=(x0+.5)*PAS,y=(y0+.5)*PAS,z=F.sol[i]+5,vz=V[2],hx=V[0],hy=V[1],t=0;
+    for(let n=0;n<400;n++){const dt=Math.min(.05,25/Math.hypot(hx+wx,hy+wy,vz,1)),nx=x+(hx+wx)*dt,ny=y+(hy+wy)*dt;let nz=z+vz*dt;t+=dt;vz-=GR*dt;
+      if(nz>z&&!tient(x,y,nz)){vz=0;nz=z}// la tête touche
+      if(nz<z){const c=col(x,y);let s=-1;for(let j=F.deb[c];j<F.deb[c+1];j++)if(F.sol[j]<=z+1&&F.sol[j]>=nz-1&&F.plaf[j]>=F.sol[j]+HAUTC)s=j;if(s>=0&&t>.4){const X=Math.floor(x/PAS),Y=Math.floor(y/PAS);if((F.etat[s]&3)===2&&!sousRoche(s,X,Y)){const k=(X>>2)+','+(Y>>2)+','+Math.round(F.sol[s]/200),o=arr.get(k),c2=Math.round(600+w+Math.hypot(x-g.p[0],y-g.p[1],F.sol[s]-g.p[2])*.35);if(!o||c2<o[2])arr.set(k,[i,s,c2])}break}if(s>=0)nz=F.sol[s]+5}
+      if(!tient(nx,ny,nz)){// un mur : on glisse le long en continuant de monter ou de descendre
+        if(tient(nx,y,nz)){hy=0;x=nx}else if(tient(x,ny,nz)){hx=0;y=ny}else{hx=hy=0;if(!tient(x,y,nz))break}}else{x=nx;y=ny}z=nz;if(z<-21500)break}}
+  for(const[i,j]of arr.values())EX.push([i,j,6]);vols+=arr.size;if(process.env.FOND_TEST)dit('geyser',g.p.join(),'départs',D.length,'arrivées',arr.size)}
+dit('vols',vols);for(const[i,j,t]of EX)if(t===6)(F.extra.get(i)||F.extra.set(i,[]).get(i)).push([j,t]);
 // d'où l'on arrive : la descente ; on remplit tout ce que l'on peut rejoindre
 const va=new Uint8Array(N),Q=new Uint32Array(N),cx=new Int32Array(N),cy=new Int32Array(N);const A=Z.find(z=>z.k==='Abyss_Touchdown'),c0=[0,1].map(k=>(A.i[k]+A.a[k])/2);let b=0;for(const[i,x,y]of F.autour([...c0,-9000],2000,6000,5000))if(!va[i]&&F.plaf[i]>25000){va[i]=1;cx[i]=x;cy[i]=y;Q[b++]=i}dit('départs',b);if(!b)throw Error('aucun sol sous la descente');
-for(let a=0;a<b;a++){const i=Q[a];F.voisins(i,cx[i],cy[i],(j,x,y)=>{if(!va[j]){va[j]=1;cx[j]=x;cy[j]=y;Q[b++]=j}})}dit('rejoints',b);if(process.env.FOND_TEST){for(const s of process.env.FOND_TEST.split(' ')){const p=s.split(',').map(Number),L=F.autour(p,300,600,300);dit('  ',s,L.length,'sols',L.filter(x=>va[x[0]]).length,'rejoints')}const C=new Map();for(let i=0;i<N;i++)if(va[i]){const k=Math.floor(cx[i]/250)*10+','+Math.floor(cy[i]/250)*10;C.set(k,1)}dit('carrés de 100 m touchés',C.size);process.exit()}
+for(let a=0;a<b;a++){const i=Q[a];F.voisins(i,cx[i],cy[i],(j,x,y)=>{if(!va[j]){if(sousRoche(j,x,y)){va[j]=2;return}va[j]=1;cx[j]=x;cy[j]=y;Q[b++]=j}})}dit('rejoints',b,'essais de roche',solV.size);for(let i=0;i<N;i++)if(va[i]===2)va[i]=0;if(process.env.FOND_TEST){for(const s of process.env.FOND_TEST.split(' ')){const p=s.split(',').map(Number),L=F.autour(p,300,600,300);dit('  ',s,L.length,'sols',L.filter(x=>va[x[0]]).length,'rejoints')}const C=new Map();for(let i=0;i<N;i++)if(va[i]){const k=Math.floor(cx[i]/250)*10+','+Math.floor(cy[i]/250)*10;C.set(k,1)}dit('carrés de 100 m touchés',C.size);process.exit()}
 // on ne garde qu'eux pour se poser, mais les autres espaces comptent encore pour passer : plafonds et trous restent justes
 const garde=new Int32Array(N).fill(-1);let n=0;{const v=new Uint8Array(N);for(let k=0;k<b;k++)v[Q[k]]=1;
   // un espace sans sol atteint ne sert que s'il touche, à 9 m près, une place atteinte
@@ -31,4 +46,4 @@ const pl=new Uint32Array(n).fill(4294967295),pc=[];let P=0;for(let s=0;s<n;s++){
 const G=Array.from({length:P},()=>null),lien=(u,v,c)=>{const m=G[u]??=new Map(),o=m.get(v);if(o===undefined||c<o)m.set(v,c)};for(let i=0;i<n;i++)if(F.etat[i]&3)F.voisins(i,F.X[i],F.Y[i],(j,x,y,c,t)=>{const u=pl[i],v=pl[j];if(u===v)return;const d=Math.hypot(pc[3*u]-pc[3*v],pc[3*u+1]-pc[3*v+1],pc[3*u+2]-pc[3*v+2]);lien(u,v,t?d+Math.max(0,c-PAS*1.5):Math.max(d,c))});
 const pd=new Uint32Array(P+1),pv=[],pp=[];for(let u=0;u<P;u++){pd[u]=pv.length;if(G[u])for(const[v,c]of G[u]){pv.push(v);pp.push(c)}}pd[P]=pv.length;dit('liens',pv.length);
 const h=new Int32Array(16);h.set([-61,tx0,ty0,ntx,nty,T,n,P,pv.length,EX.length]);const B=[Buffer.from(h.buffer)];for(const a of[tuile,F.deb,F.sol,F.plaf,F.etat,pl,Float32Array.from(pc),pd,Uint32Array.from(pv),Float32Array.from(pp),Int32Array.from(EX.flat())]){B.push(Buffer.from(a.buffer,a.byteOffset,a.byteLength));const r=(8-a.byteLength%8)%8;if(r)B.push(Buffer.alloc(r))}
-fs.writeFileSync(path.join(DON,'fond.bin'),Buffer.concat(B));dit('Abysse à pied :',(Buffer.concat(B).length/1e6).toFixed(1),'Mo');
+fs.writeFileSync(process.env.FOND_SORTIE||path.join(DON,'fond.bin'),Buffer.concat(B));dit('Abysse à pied :',(Buffer.concat(B).length/1e6).toFixed(1),'Mo');

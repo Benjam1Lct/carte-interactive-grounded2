@@ -21,6 +21,8 @@ export class Marche{
     // modèles : ceux dont la boîte touche la tuile
     const vu=new Set();for(let x=Math.floor(X/2000);x<=Math.floor((X+COTE)/2000);x++)for(let y=Math.floor(Y/2000);y<=Math.floor((Y+COTE)/2000);y++){const c=(x+500)*1000+y+500;for(let q=M.deb[c];q<M.deb[c+1];q++)vu.add(M.liste[q])}
     for(const i of vu){if(i>=M.voile1&&M.voile.has(i)||M.perce&&M.mous.has(i))continue;const o=N*i;if(E[o+13]>X+COTE||E[o+16]<X||E[o+14]>Y+COTE||E[o+17]<Y)continue;if(E[o+15]>this.zM||E[o+18]<this.zm)continue;this.modele(M.modele(E[o]),E.subarray(o+1,o+13),X,Y)}
+    // constructions des joueurs
+    for(const k of M.batiSur([X,Y,this.zm],[X+COTE,Y+COTE,this.zM]))this.modele(M.bx[k].A,M.bx[k].m,X,Y);
     // relief
     const h=new Float64Array((TC+1)*(TC+1));for(let x=0;x<=TC;x++)for(let y=0;y<=TC;y++){const z=M.alt(X+x*PAS,Y+y*PAS);h[x*(TC+1)+y]=z===null?NaN:z}
     for(let x=0;x<TC;x++)for(let y=0;y<TC;y++){const a=h[x*(TC+1)+y],b=h[(x+1)*(TC+1)+y],c=h[x*(TC+1)+y+1],d=h[(x+1)*(TC+1)+y+1];if(a!==a||b!==b||c!==c||d!==d)continue;const gx=(b+d-a-c)/2/PAS,gy=(c+d-a-b)/2/PAS;this.plus(x*TC+y,Math.min(a,b,c,d)-20,(a+b+c+d)/4,(pt=>pt>=FERME?2:pt>=RAIDE?1:0)(1/Math.sqrt(1+gx*gx+gy*gy)),CASE2)}

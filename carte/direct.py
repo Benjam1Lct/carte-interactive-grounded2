@@ -38,6 +38,9 @@ class Overlay:  # l'overlay Steam est-il ouvert ? Steam le dessine dans l'image 
             if not s.a: return False
         return s.lire(s.a[0], 1) not in (b'', b'\0') and s.lire(s.a[1], 1) == b'\0'
 
+# la variable que le jeu passe à 1 quand la défense d'un MIX.R est réussie, et le lieu qui va avec (mêmes valeurs dans sauvegarde.mjs)
+MIXR = {'e9c0de21464fd5fe7b5c798c85c3ed59': 'POI_Augusta_MIXR_A', '3d22910cd44e9c8599c8ff8baf2177f7': 'POI_Augusta_MIXR_Resting', '060af075e54013d729b79d9bc0dbe115': 'POI_Augusta_MIXR_Garden'}
+
 class Jeu:
     def __init__(s):
         s.h = None; n = W.DWORD(); e = Processus(); e.dwSize = C.sizeof(e)
@@ -215,8 +218,8 @@ class Jeu:
         return R
     def tombes(s, w, d, n):  # sacs à dos laissés par les joueurs morts, parmi ce que le jeu montre à ce PC (autour de lui, ou partout s'il héberge la partie)
         if time.time() - s.__dict__.get('tombeA', 0) < 2: return s.tombe
-        s.betes(()); qui = {}; L = []; C = s.__dict__.setdefault('sacsC', {})
-        if time.time() > s.__dict__.get('sacsV', 0): s.sacsV = time.time() + 20; s.sacsO = {}  # une place libérée par le jeu peut resservir : on revérifie de temps en temps
+        s.betes(()); qui = {}; L = []; C = s.__dict__.setdefault('sacsC', {}); MC = s.__dict__.setdefault('mixrC', {})
+        if time.time() > s.__dict__.get('sacsV', 0): s.sacsV = time.time() + 20; s.sacsO = {}; s.mixr = set()  # une place libérée par le jeu peut resservir : on revérifie de temps en temps
         O = s.sacsO
         if not getattr(s, 'acteurs', 0): return None
         for i in range(min(n, 16)):
@@ -229,8 +232,9 @@ class Jeu:
                 if not o or o in vus: continue
                 if o not in O:
                     c = s.ptr(o + CLASSE)
-                    if c not in C: C[c] = s.nom(c + 0x18).startswith('BP_Backpack')
+                    if c not in C: q = s.nom(c + 0x18); C[c] = q.startswith('BP_Backpack'); MC[c] = q.startswith('BP_DefensePoint_MixR')
                     O[o] = C[c]
+                    if MC.get(c): s.mixr.add(o)
                 if not O[o] or not C.get(s.ptr(o + CLASSE)): continue
                 vus.add(o); Q = s.champs(o); p = s.absolu(s.ptr(o + P['Actor']['RootComponent']))
                 if not p or not any(p): continue
@@ -307,11 +311,58 @@ class Jeu:
                     if all(abs(sum(v * v for v in q[:4]) - 1) < .01 and max(map(abs, q[4:])) < 1e4 for q in os_): e['os'] = [round(v, 4 if i < 4 else 2) for q in os_ for i, v in enumerate(q)]; break
             out.append(e)
         return out if out and 'os' in out[0] else []
+    def bati(s, gs):  # constructions posées et finies : [classe, modèle, matrice 4x3, boîte du modèle] par morceau solide. Rendu seulement quand ça change (et chaque minute), sinon None
+        if time.time() - s.__dict__.get('batiA', 0) < 5: return None
+        s.batiA = time.time(); C = s.__dict__.setdefault('batiC', {}); M = s.__dict__.setdefault('batiM', {}); S = P['SceneComponent']
+        t, m = s.tab(s.ptr(gs + P['SurvivalGameState']['BaseManagerComponent']) + P['BaseManagerComponent']['Buildings']); b = s.lire(t, 8 * m) if m else b''
+        if not b or len(b) != 8 * m: return None  # lecture ratée : on garde ce qui est connu
+        L = []; vus = set(); n0 = n1 = 0  # lectures complètes par petits paquets : le suivi des joueurs n'attend pas
+        for (o,) in struct.iter_unpack('<Q', b):
+            k = s.ptr(o + CLASSE) if o else 0
+            if not k: continue
+            F = s.champs(o); e = s.lire(o + F['BuildingState'], 1) if 'BuildingState' in F else None
+            if not e or e[0] != 1: continue  # 1 : construit (ni plan, ni en cours, ni détruit)
+            vus.add(o); x = C.get(o)
+            if (not x or x[0] != k) and n1 >= 200: n1 += 1; continue
+            if not x or x[0] != k or time.time() - x[2] > 60 and n0 < 60:  # relu de temps en temps : un morceau peut être déplacé
+                n0 += x is not None; n1 += x is None or x[0] != k
+                n = re.sub(r'_C$', '', s.nom(k + 0x18)); r = []; Q = [s.ptr(o + P['Actor']['RootComponent'])]; vc = set()
+                while Q and len(vc) < 40:
+                    c = Q.pop()
+                    if not c or c in vc: continue
+                    vc.add(c); G = s.champs(c); a, l = s.tab(c + S['AttachChildren']); Q += [s.ptr(a + 8 * i) for i in range(min(l, 30))]
+                    me = s.ptr(c + G['StaticMesh']) if 'StaticMesh' in G else 0
+                    if not me: continue
+                    nm = s.nom(me + 0x18)
+                    if nm not in M:
+                        H = s.champs(me); v = s.lire(me + H['ExtendedBounds'], 48) if 'ExtendedBounds' in H else None; M[nm] = [round(q, 1) for q in struct.unpack('<6d', v)] if v and len(v) == 48 else None
+                    g = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; q = c; ok = False
+                    for _ in range(12):
+                        h = s.repere(q)
+                        if not h: break
+                        g = [sum(g[3*i+z] * h[3*z+j] for z in range(3)) + (h[9+j] if i == 3 else 0) for i in range(4) for j in range(3)]; q = s.ptr(q + S['AttachParent'])
+                        if not q: ok = True; break
+                    if ok and all(abs(v) < 1e6 for v in g[9:]): r.append([n, nm, [round(v, 4) for v in g[:9]] + [round(v, 1) for v in g[9:]], M[nm]])
+                x = C[o] = (k, r, time.time())
+            L += x[1]
+        for o in list(C):
+            if o not in vus: del C[o]
+        if n1 > 200: s.batiA = 0; return None  # pas encore tout lu : la suite au prochain tour
+        h = hash(json.dumps(L))
+        if h == s.__dict__.get('batiH') and time.time() - s.__dict__.get('batiE', 0) < 60: return None
+        s.batiH = h; s.batiE = time.time(); return L
     def moi(s):  # nom du joueur de ce PC
         w = s.monde(); gi = s.ptr(w + P['World']['OwningGameInstance']) if w else 0; a, n = s.tab(gi + P['GameInstance']['LocalPlayers']) if gi else (0, 0)
         pc = s.ptr(s.ptr(a) + P['Player']['PlayerController']) if n else 0; ps = s.ptr(pc + P['Controller']['PlayerState']) if pc else 0
         if not ps or not s.ptr(ps + P['PlayerState']['PawnPrivate']): return ''
         a, l = s.tab(ps + P['PlayerState']['PlayerNamePrivate']); return (s.lire(a, 2 * l - 2) or b'').decode('utf-16le', 'replace') if 1 < l < 64 else ''
+    def defenses(s):  # MIX.R dont la défense a déjà été réussie : [lieu + '_FAIT'] (trouvés par tombes)
+        L = []; MC = s.__dict__.get('mixrC', {})
+        for o in s.__dict__.get('mixr', ()):
+            if not MC.get(s.ptr(o + CLASSE)): continue
+            x = s.ptr(o + s.champs(o)['DefensePointComponent']); Q = s.champs(x); g = s.lire(x + Q['CompletionGlobalVariable'], 16); n = s.lire(x + Q['NumberOfSuccessess'], 4); e = s.lire(x + Q['CurrentState'], 1)
+            if g and n and e and g.hex() in MIXR and (0 < struct.unpack('<i', n)[0] < 10000 or e[0] in (2, 3)): L.append(MIXR[g.hex()] + '_FAIT')  # 2, 3 : réussi, puis au repos
+        return L
     def etat(s):
         w = s.monde(); gs = s.ptr(w + P['World']['GameState']) if w else 0
         if not gs: return {'joueurs': [], 'info': 'pas en partie'}
@@ -353,6 +404,12 @@ class Jeu:
             except Exception as x: e['alerter'] = str(x)
             try: e['tombes'] = s.tombes(w, d, n)
             except Exception as x: e['alertet'] = str(x)
+            try: e['lieux'] = e['lieux'] + s.defenses()
+            except Exception as x: e['alerted'] = str(x)
+            try:
+                b = s.bati(gs)
+                if b is not None: e['bati'] = b
+            except Exception as x: e['alerteb'] = str(x)
             d, n = s.tab(gs + P['SurvivalGameState']['TrackedCollectibles']); b = s.lire(d, 48 * n) if 0 < n < 5000 else None
             if b: e['collectibles'] = [{'t': b[48*i], 's': b[48*i+1], 'p': struct.unpack_from('<3d', b, 48*i + 24)} for i in range(n)]
         return e

@@ -92,7 +92,7 @@ L'onglet **Établi** reprend celui du jeu, et compte ce que vous avez dans vos s
 
 Un seul PC fait tourner la carte. Les autres appareils du même réseau l'ouvrent sur **http://grounded.local** (avec `http`, pas `https`), ou avec le QR code des **Réglages**.
 
-« Guider dans le jeu » et « Placer dans le jeu » demandent pour qui : un joueur, plusieurs ou tout le monde. Le dernier choix est proposé en premier. Le joueur choisi en haut de la carte sert aux fiches (sac, niveaux d'outils).
+« Guider dans le jeu » et « Placer dans le jeu » demandent pour qui : un joueur, plusieurs ou tout le monde. Le dernier choix est proposé en premier. Le joueur que tu es, choisi dans Réglages, « Connexion au jeu », sert aux fiches (sac, niveaux d'outils).
 
 <details>
 <summary><b>Guider aussi les autres joueurs, dans leur jeu</b></summary>
